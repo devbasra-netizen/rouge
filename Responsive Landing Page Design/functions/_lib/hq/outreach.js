@@ -197,6 +197,13 @@ const SIZES = {
   "Sleazy Pizza": TWO_SIZES,
 }
 
+// ROUGE 002 dates (Dec 2026 plan: ~90 days to the night, then quarterly). Bank holidays per gov.uk 2027 list.
+export const DATES = {
+  list: "Saturday 27 February, Saturday 27 March (Easter weekend) or Friday 26 March 2027 (Good Friday)",
+  later: "the bank holiday Sundays of 2 May and 30 May 2027",
+}
+const DATES_PARA = `Dates: our first choices for ROUGE 002, in order, are ${DATES.list}. We'd like ROUGE to have a regular London home, returning roughly every three months, so if one of these works we'd also love to talk about ${DATES.later}.`
+
 // Venues that need a different kind of email from the standard hire enquiry.
 const SIGNATURE = `Best wishes,
 
@@ -216,7 +223,7 @@ We're planning ROUGE 002 for around 80 to 120 guests and are looking closely at 
 1. Hosting: do you host private or ticketed evening events? If so, what's the capacity, the hire fee or minimum spend, and the latest finish?
 2. Food: if we book one of your neighbours, such as Café 1001 or Brick Lane Tap Room, could you do pizza for our guests on the night, and how would that be priced (per head, per pizza, or as a pop-up)?
 
-We're looking at Friday and Saturday nights over the next few months, and I'd be glad to come by or have a quick call.
+Our first choices for the night, in order, are ${DATES.list}, and I'd be glad to come by or have a quick call.
 
 ${SIGNATURE}`,
   },
@@ -239,11 +246,13 @@ I'm Dev Basra, founder of ROUGE, an independent, music-led event brand in London
 
 ${sizeFor(venue, o).intro} ${personal}
 
+${DATES_PARA}
+
 What matters most to us is excellent sound, professional DJ equipment, ideally rooftop or terrace access, proper security, and hire terms that work commercially for both of us.
 
 Could you let me know:
 
-1. Availability: which Friday and Saturday nights you have free over the next few months
+1. Availability: whether any of those dates are free, and if not, your nearest Friday or Saturday
 2. Hire fee, and what it includes
 3. Minimum bar spend, and how it's calculated
 4. Capacity: the licensed standing capacity for the space you'd recommend
@@ -262,13 +271,24 @@ dev.basra@icloud.com · 07852 805355
 rouge-london.com · Instagram @rouge.london`
 }
 
-export function followUpBody(venue, sentOn) {
+export function followUpBody(venue, sentOn, o = {}) {
   const when = sentOn ? new Date(sentOn.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }) : "last week"
-  return `Hi ${venue.name} team,
+  const hello = venue.contact_name ? String(venue.contact_name).trim().split(/\s+/)[0] : `${venue.name} team`
+  const opener = o.replied
+    ? "Thanks again for getting back to me about ROUGE 002."
+    : `Just following up on my email from ${when} about hosting ROUGE 002, a music-led night for ${sizeFor(venue).short}.`
+  const ask = CUSTOM[venue.name]
+    ? "whether you could host us, or do food for our guests, on one of them"
+    : o.replied
+      ? "confirm the hire fee and minimum bar spend for that night"
+      : "your hire fee and minimum bar spend for that night"
+  return `Hi ${hello},
 
-Just following up on my email from ${when} about hosting ROUGE 002, a music-led night for ${sizeFor(venue).short}.
+${opener} We've now narrowed down our dates. In order of preference: ${DATES.list}.
 
-If you're able to share your availability, hire fee and minimum bar spend, that would be brilliant. I'm also happy to talk it through on the phone: 07852 805355.
+Could you let me know whether any of those are free, and ${ask}? We'd like ROUGE to have a regular London home, returning roughly every three months, so I'd also love to hear about ${DATES.later}.
+
+I'm happy to talk it through on the phone: 07852 805355.
 
 Best wishes,
 
@@ -571,4 +591,86 @@ export async function applyVenueAdditions(db) {
   }
   await applyDraftUpdates(db)
   await applyContactChanges(db)
+  await applyDatedRedraft(db)
+}
+
+// ---------- 1 Dec 2026: redraft every venue email with the 2027 dates ----------
+// Open drafts are rewritten (the previous text is kept in the venue log). Venues already emailed get a dated
+// follow-up draft; venues never drafted get a dated enquiry. Declined venues are skipped. Nothing is sent.
+export const DATED_REDRAFT_KEY = "dated_redraft_2027_dates_2026_12_01"
+
+export async function applyDatedRedraft(db) {
+  const done = await db.prepare("SELECT value FROM hq_meta WHERE key = ?1").bind(DATED_REDRAFT_KEY).first()
+  if (done) return
+  const claim = await db.prepare("INSERT OR IGNORE INTO hq_meta (key, value) VALUES (?1, datetime('now'))").bind(DATED_REDRAFT_KEY).run()
+  if (claim && claim.meta && claim.meta.changes === 0) return
+  const e002 = await db.prepare("SELECT id FROM hq_events WHERE number = '002' ORDER BY id LIMIT 1").first()
+  const venues = (await db.prepare("SELECT * FROM hq_venues WHERE contact_email IS NOT NULL AND trim(contact_email) != '' AND status NOT IN ('rejected', 'past') ORDER BY id").all()).results || []
+  const tally = { rewritten: [], followups: [], fresh: [], skipped: [] }
+  for (const v of venues) {
+    const rows = (await db.prepare("SELECT * FROM hq_enquiries WHERE venue_id = ?1 ORDER BY id").bind(v.id).all()).results || []
+    const open = rows.find((r) => r.status === "draft" || r.status === "failed")
+    const last = [...rows].reverse().find((r) => r.status !== "draft" && r.status !== "failed")
+    const eventId = v.shortlist_event_id || (e002 && e002.id) || null
+    if (open) {
+      let subject, body
+      if (open.kind === "followup") {
+        const parent = rows.find((r) => r.id === open.parent_id) || last
+        subject = open.subject
+        body = followUpBody(v, parent && parent.sent_at, { replied: parent && parent.status === "replied" })
+      } else {
+        const lead = CONTACT_CHANGES.map((c) => c.lead).find((l) => String(open.body || "").includes(l))
+        subject = enquirySubject(v)
+        body = enquiryBody(v, lead ? { lead } : {})
+      }
+      if (body !== open.body || subject !== open.subject) {
+        await db.batch([
+          db.prepare("INSERT INTO hq_venue_log (venue_id, kind, date, title, body) VALUES (?1, 'note', date('now'), ?2, ?3)").bind(v.id, "Previous draft, replaced by the version with 2027 dates", `To: ${open.to_email}\nSubject: ${open.subject}\n\n${open.body}`),
+          db.prepare("UPDATE hq_enquiries SET subject = ?1, body = ?2, include = 1, status = 'draft', error = NULL, updated_at = datetime('now') WHERE id = ?3").bind(subject, body, open.id),
+        ])
+      }
+      tally.rewritten.push(v.name)
+      continue
+    }
+    if (last && (last.status === "closed" || last.status === "declined")) {
+      tally.skipped.push(v.name)
+      continue
+    }
+    if (last && (last.status === "sent" || last.status === "replied") && String(last.to_email || "").toLowerCase() === String(v.contact_email).toLowerCase()) {
+      await ins(db, "hq_enquiries", {
+        venue_id: v.id,
+        event_id: last.event_id || eventId,
+        parent_id: last.id,
+        kind: "followup",
+        status: "draft",
+        include: 1,
+        to_email: v.contact_email,
+        subject: String(last.subject || "").startsWith("Re: ") ? last.subject : `Re: ${last.subject || enquirySubject(v)}`,
+        body: followUpBody(v, last.sent_at, { replied: last.status === "replied" }),
+      }).run()
+      tally.followups.push(v.name)
+      continue
+    }
+    // Never emailed, or the earlier email went to a different address: a fresh dated enquiry.
+    const lead = last ? CONTACT_CHANGES.find((c) => c.venue === v.name && c.contact_email === v.contact_email)?.lead : null
+    await ins(db, "hq_enquiries", {
+      venue_id: v.id,
+      event_id: eventId,
+      kind: "enquiry",
+      status: "draft",
+      include: 1,
+      to_email: v.contact_email,
+      subject: enquirySubject(v),
+      body: enquiryBody(v, lead ? { lead } : {}),
+    }).run()
+    tally.fresh.push(v.name)
+  }
+  const parts = [
+    tally.rewritten.length ? `rewrote ${tally.rewritten.length} draft${tally.rewritten.length === 1 ? "" : "s"} (${tally.rewritten.join(", ")})` : "",
+    tally.followups.length ? `drafted ${tally.followups.length} dated follow-up${tally.followups.length === 1 ? "" : "s"} (${tally.followups.join(", ")})` : "",
+    tally.fresh.length ? `drafted ${tally.fresh.length} new enquir${tally.fresh.length === 1 ? "y" : "ies"} (${tally.fresh.join(", ")})` : "",
+    tally.skipped.length ? `skipped ${tally.skipped.join(", ")} (declined)` : "",
+  ].filter(Boolean)
+  await db.prepare("INSERT INTO hq_activity (kind, entity, summary) VALUES ('system', 'enquiries', ?1)").bind(`Added 2027 dates to venue emails: ${parts.join("; ") || "no emailable venues"}. Nothing sent.`).run()
+  return tally
 }
