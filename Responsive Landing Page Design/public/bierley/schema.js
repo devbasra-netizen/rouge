@@ -7,12 +7,14 @@ export const SCHEMA = {
   timeoff: { user_id: 'INTEGER', from_date: 'TEXT', to_date: 'TEXT', kind: 'TEXT', reason: 'TEXT', days: 'REAL', status: 'TEXT' },
   swaps: { shift_id: 'INTEGER', from_user: 'INTEGER', to_user: 'INTEGER', status: 'TEXT' },
   notices: { title: 'TEXT', body: 'TEXT', date: 'TEXT' },
-  jobs: { title: 'TEXT', details: 'TEXT', area: 'TEXT', user_id: 'INTEGER', date: 'TEXT', due: 'TEXT', repeat: 'TEXT', until: 'TEXT' },
+  jobs: { title: 'TEXT', details: 'TEXT', area: 'TEXT', user_id: 'INTEGER', date: 'TEXT', due: 'TEXT', repeat: 'TEXT', until: 'TEXT', alert: 'INTEGER' },
   ticks: { job_id: 'INTEGER', date: 'TEXT', time: 'TEXT', user_id: 'INTEGER', late: 'INTEGER' },
   records: { user_id: 'INTEGER', title: 'TEXT', kind: 'TEXT', done_date: 'TEXT', expiry_date: 'TEXT', note: 'TEXT' },
   takings: { date: 'TEXT', sales: 'INTEGER', lottery: 'INTEGER', scratch: 'INTEGER', paypoint: 'INTEGER', card: 'INTEGER', prizes: 'INTEGER', paid_out: 'INTEGER', float_cash: 'INTEGER', counted: 'INTEGER', note: 'TEXT' },
   invoices: { supplier: 'TEXT', number: 'TEXT', date: 'TEXT', due_date: 'TEXT', total: 'INTEGER', vat: 'INTEGER', paid: 'INTEGER', note: 'TEXT', file: 'TEXT', text: 'TEXT' },
   settings: { key: 'TEXT', value: 'TEXT' },
+  alerts: { key: 'TEXT', date: 'TEXT', time: 'TEXT', title: 'TEXT', body: 'TEXT' },
+  devices: { user_id: 'INTEGER', endpoint: 'TEXT', p256dh: 'TEXT', auth: 'TEXT', label: 'TEXT', date: 'TEXT' },
   audit: { at: 'TEXT', user_id: 'INTEGER', what: 'TEXT' },
 };
 // Shop hours as given by the shop. Post Office hours are from its public branch listing.

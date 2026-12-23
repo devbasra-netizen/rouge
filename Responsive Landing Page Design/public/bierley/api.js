@@ -2,10 +2,11 @@
 // Changes are kept on this device only, so the staff page and the admin page share them.
 import { memoryStore, DEFAULT_HOURS } from './schema.js';
 import { run, state } from './actions.js';
+import { checkAlerts } from './alerts.js';
 import { guess } from './invoice-text.js';
 import { addDays, dow, mins, mondayOf, toTime } from './rules.js';
 
-const KEY = 'bierley-demo-2', page = document.documentElement.dataset.as;
+const KEY = 'bierley-demo-3', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
 
 function sample() {
@@ -67,6 +68,8 @@ function sample() {
     .forEach(([sales, lottery, scratch, paypoint, card, prizes, diff], i) => s.insert('takings', { date: addDays(today, -i - 1), sales, lottery, scratch, paypoint, card, prizes, paid_out: 0, float_cash: 10000, counted: 10000 + sales + lottery + scratch + paypoint - card - prizes + diff, note: '' }));
   [['Sample Cash and Carry', 'S-10482', -2, 12, 64218, 7844, 0, 'Crisps ready salted 32x32g  2  11.49  22.98\nCola cans 24x330ml  6  9.99  59.94\nEnergy drink 12x500ml  4  12.79  51.16'], ['Sample Bakery', '7731', -1, 6, 8640, 0, 0, 'White bread 800g  40  0.98  39.20\nTeacakes 4pk  20  0.89  17.80'], ['Sample Cash and Carry', 'S-10391', -9, 5, 58805, 7120, 1, 'Crisps ready salted 32x32g  3  10.99  32.97\nMilk 2L  30  1.12  33.60'], ['Sample Dairy', 'D220', -5, -1, 11235, 0, 0, 'Milk 2L  60  1.09  65.40']]
     .forEach(([supplier, number, d, due, total, vat, paid, text]) => s.insert('invoices', { supplier, number, date: addDays(today, d), due_date: addDays(today, due), total, vat, paid, note: '', file: null, text }));
+  // Play the day so far, so the alert list has the right times on it.
+  for (let m = 6 * 60; m <= mins(clock); m += 5) checkAlerts(s, { date: today, time: toTime(m) });
   return s;
 }
 
@@ -86,6 +89,7 @@ export const api = {
   reset() { s = sample(); save(); },
   async state(week) {
     if (!page) throw Object.assign(new Error('Choose a page'), { status: 401 });
+    open(); checkAlerts(s, now()); save();
     return state(s, me(), now(), week);
   },
   fileUrl: name => files.get(name) || '#',
@@ -103,6 +107,7 @@ export const api = {
   },
   async post(name, body = {}) {
     if (name === 'password') throw new Error('There are no passwords in the demo.');
+    if (name === 'testAlert') { s.insert('alerts', { key: 'test:' + Date.now(), ...now(), title: 'Test alert', body: 'Alerts from the shop will look like this.' }); save(); return { message: 'Test alert sent' }; }
     open(); // pick up changes made on the other page
     const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f) });
     save(); return r;

@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { BRAND } from './brand.js';
-import { AREAS, DAYS, addDays, cashTaken, dow, forShift, gaps, jobOn, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -13,17 +13,16 @@ const day = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
 const range = (a, b) => a === b ? day(a) : `${day(a)} to ${day(b)}`;
 const hrs = m => `${Math.floor(m / 60)}h${m % 60 ? ' ' + m % 60 + 'm' : ''}`;
 const gbp = p => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const t12 = t => { const H = +t.slice(0, 2), m = t.slice(3); return (H % 12 || 12) + (m === '00' ? '' : ':' + m) + (H < 12 ? 'am' : 'pm'); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const ICON = {
   today: 'M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 3v4M16 3v4M9 15l2 2 4-4',
-  rota: 'M4 6h10M4 12h16M10 18h10', requests: 'M4 5h16v11H9l-5 4z', board: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M8.500 13l2 2 4-4M8.500 18h7', money: 'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 12h.01M18 12h.01', hours: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', more: 'M4 7h16M4 12h16M4 17h16',
+  rota: 'M4 6h10M4 12h16M10 18h10', requests: 'M4 5h16v11H9l-5 4z', board: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M8.500 13l2 2 4-4M8.500 18h7', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', money: 'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 12h.01M18 12h.01', hours: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', more: 'M4 7h16M4 12h16M4 17h16',
 };
 const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const chev = h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
 /* ---------- state ---------- */
-let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, stepped = false;
+let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, stepped = false, seenAlert = null, device = null;
 const own = () => S.me.role === 'owner';
 const who = id => S.staff.find(u => u.id === id)?.name ?? 'Former staff';
 const active = () => S.staff.filter(u => u.active);
@@ -38,8 +37,18 @@ const pendingCount = () => own() ? S.timeoff.filter(t => t.status === 'pending')
 let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3600); }
 async function load() {
-  try { S = await api.state(week); week = S.week; if (!picked || !inWeek(picked)) picked = inWeek(S.now.date) ? S.now.date : S.week; render(); }
+  try { S = await api.state(week); week = S.week; if (!picked || !inWeek(picked)) picked = inWeek(S.now.date) ? S.now.date : S.week; render(); announce(); }
   catch (e) { if (e.status === 401) { S = null; week = picked = page = null; tab = 'today'; hoursView = found = scan = boardDay = null; stepped = false; query = ''; signIn(e.setup); } else if (S) toast(e.message); else $('#app').innerHTML = h`<p class="loading">${e.message}</p>`; }
+}
+// When a new alert comes in while the owner has the app open, show it across the top.
+function announce() {
+  const a = S.alertLog[0], last = seenAlert; seenAlert = a?.id ?? 0;
+  if (a && last !== null && a.id > last) banner(a);
+}
+let bannerTimer;
+function banner(a) {
+  $('#banner').innerHTML = h`<button class="alertbar" data-tab="board" role="alert">${icon('bell')}<span><strong>${a.title}</strong><br>${a.body}</span></button>`;
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { $('#banner').innerHTML = ''; }, 9000);
 }
 async function act(name, body, quiet) {
   const r = await api.post(name, body);
@@ -56,6 +65,7 @@ function render() {
   const live = !own() && openShift();
   document.body.className = live && !stepped ? 'on-shift ' + live.area : '';
   if (live && !stepped) { const y = scrollY; $('#app').innerHTML = shiftScreen(live); return scrollTo(0, y); }
+  if (!own() && tab === 'board') tab = 'today';
   const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, board: boardPage, requests, money, hours: own() ? ownerHours : myHours, more };
   const y = scrollY;
   $('#app').innerHTML = h`${api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button><a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a></span></div>`}
@@ -79,7 +89,7 @@ function coverPanel(hideEmpty) {
 }
 const onWith = s => S.shifts.filter(x => x.id !== s.id && x.user_id && !x.absent && overlaps(x, s)).sort(byTime);
 const byDue = (a, b) => (a.due || '99').localeCompare(b.due || '99') || a.id - b.id;
-const jobsOn = d => S.jobs.filter(j => jobOn(j, d)).sort(byDue);
+const jobsOn = d => jobsFor(S.jobs, d, S.hours, S.special).sort(byDue);
 const tickOf = (j, d) => S.ticks.find(t => t.job_id === j.id && t.date === d);
 const shiftsOn = (id, d) => S.shifts.filter(s => s.user_id === id && s.date === d && !s.absent).sort(byTime);
 const isMine = (j, d) => j.user_id === S.me.id || shiftsOn(S.me.id, d).some(s => forShift(j, s));
@@ -110,7 +120,7 @@ function boardPage() {
   return h`<div class="top"><h1>Jobs and notices</h1><div class="acts"><button class="btn" data-form="job" data-date="${d < S.now.date ? S.now.date : d}">Add a job</button><button class="btn line" data-form="notice">Post a notice</button></div></div>
   <div class="week"><button data-board="-1" aria-label="Day before" ${d <= addDays(S.now.date, -34) ? 'disabled' : ''}>‹</button><div>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${name ? h`<br><span class="small soft">${name}</span>` : ''}</div><button data-board="1" aria-label="Day after" ${d >= addDays(S.now.date, 27) ? 'disabled' : ''}>›</button></div>
   <div class="cols"><section class="panel"><h2>What needs doing</h2>${l.length ? h`${progress(l, d)}${l.map(j => jobRow(j, d))}` : h`<p>Nothing set for this day.</p>`}</section>
-  <div>${shiftsPanel(d)}${S.notices.length ? S.notices.map(noticePanel) : ''}</div></div>`;
+  <div>${shiftsPanel(d)}<section class="panel"><h2>Phone alerts</h2><p>${S.alerts.missed ? (S.alerts.grace ? `Sent ${plural(S.alerts.grace, 'minute')} after a missed deadline.` : 'Sent as soon as a deadline is missed.') : 'Off for missed jobs.'}</p><button class="link" data-page="alerts">Alert settings</button></section>${S.notices.length ? S.notices.map(noticePanel) : ''}</div></div>`;
 }
 // Who has started, how far through their jobs they are, and what they said when they finished.
 function shiftsPanel(d) {
@@ -312,7 +322,31 @@ function invoicesView() {
 const tillTag = t => { const d = tillDifference(t); return h`<span class="tag ${d ? 'bad' : ''}">${d === 0 ? 'Till correct' : d > 0 ? gbp(d) + ' over' : gbp(-d) + ' short'}</span>`; };
 const split = (t, max) => h`<span class="split" aria-hidden="true"><i class="card" style="width:${t.card / max * 100}%"></i><i class="cash" style="width:${cashTaken(t) / max * 100}%"></i></span>`;
 const tillRow = (t, i, all) => h`<button class="row" data-form="takings" data-id="${t.id}" style="width:100%;text-align:left"><div><strong>${day(t.date)}</strong><br>${gbp(takenIn(t))} taken${Array.isArray(all) ? split(t, Math.max(1, ...all.map(takenIn))) : ''}</div>${tillTag(t)}</button>`;
+const isPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function mySubscription() { const reg = await navigator.serviceWorker?.getRegistration(); return reg?.pushManager?.getSubscription(); }
+// Works out whether this phone or laptop can get alerts, and whether it already does.
+async function checkDevice() {
+  if (api.demo) return 'demo';
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return isPhone ? 'install' : 'none';
+  if (Notification.permission === 'denied') return 'blocked';
+  const sub = await mySubscription().catch(() => null);
+  return sub && S.push.devices.some(d => sub.endpoint.endsWith(d.tail)) ? 'on' : 'off';
+}
+const DEVICE = {
+  demo: () => h`<p>In this demo, alerts show at the top of the admin page while it’s open. The full version sends them to the owner’s phone, even when the app is closed.</p><button class="btn" data-act="testAlert" style="margin-top:12px">Show a test alert</button>`,
+  on: () => h`<p>Alerts are on for this device.</p><div class="acts" style="margin-top:12px"><button class="btn" data-act="testAlert">Send a test alert</button><button class="btn line" data-act="alertsOff">Turn off here</button></div>`,
+  off: () => h`<p>Get alerts on this device, even when the app is closed.</p><button class="btn" data-act="alertsOn" style="margin-top:12px">Turn on alerts</button>`,
+  install: () => h`<p>On iPhone and iPad, add the app to the Home Screen first:</p><ol><li>Tap the Share button in Safari.</li><li>Tap Add to Home Screen.</li><li>Open the app from the Home Screen and come back to this page.</li></ol>`,
+  blocked: () => h`<p>Alerts are blocked for this app. Allow notifications for it in your phone or browser settings, then come back here.</p>`,
+  none: () => h`<p>This browser can’t get alerts. Try Chrome on Android, or Safari on iPhone.</p>`,
+};
+const alertsPage = () => { const a = S.alerts, tick = (n, l) => h`<label class="tick"><input type="checkbox" name="${n}" ${a[n] ? 'checked' : ''}>${l}</label>`;
+  return h`<div class="cols"><div><section class="panel"><h2>This device</h2>${device ? DEVICE[device]() : h`<p class="soft">Checking</p>`}
+    ${S.push.devices.length ? h`<h3 style="margin-top:16px">Getting alerts</h3>${S.push.devices.map(d => h`<div class="row"><div>${d.label}<br><span class="small soft">Since ${day(d.date)}</span></div><button class="link" data-act="removeDevice" data-id="${d.id}">Remove</button></div>`)}` : ''}</section>
+  <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
+  <section class="panel"><h2>Recent alerts</h2>${S.alertLog.length ? S.alertLog.map(x => h`<div class="row"><div><strong>${x.title}</strong><br>${x.body}<br><span class="small soft">${x.date === S.now.date ? 'Today' : day(x.date)}, ${t12(x.time)}</span></div></div>`) : h`<p>No alerts yet.</p>`}</section></div>`; };
 const PAGES = {
+  alerts: ['Alerts', alertsPage],
   staff: ['Staff', () => h`<button class="btn" data-form="staff" style="margin-bottom:14px">Add staff member</button><section class="panel menu">${S.staff.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map(u => h`<button data-form="staff" data-id="${u.id}"><span><strong>${u.name}</strong>${u.role === 'owner' ? ' (owner)' : ''}<br><span class="small soft">${u.active ? [u.po_trained ? 'Shop and Post Office' : 'Shop', u.rate_pence != null && gbp(u.rate_pence) + ' an hour', u.holiday_days != null && `${u.holiday_days - leave(u).used} days’ holiday left`].filter(Boolean).join(', ') : 'Login turned off'}</span></span>${chev}</button>`)}</section>`],
   records: ['Training and documents', () => h`${own() ? h`<button class="btn" data-form="record" style="margin-bottom:14px">Add record</button>` : ''}<section class="panel">${S.records.length ? S.records.slice().sort((a, b) => (a.expiry_date || '9').localeCompare(b.expiry_date || '9')).map(r => { const e = r.expiry_date, bad = e && e <= addDays(S.now.date, 30); return h`<div class="row"><div><strong>${r.title}</strong><br>${own() ? who(r.user_id) + ', ' : ''}${r.kind.toLowerCase()}${r.note && h`<br><span class="small soft">${r.note}</span>`}</div>${e ? h`<span class="tag ${bad ? 'bad' : ''}">${e < S.now.date ? 'Ran out' : 'Until'} ${fmt(e, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}${own() ? h`<button class="link" data-form="record" data-id="${r.id}">Edit</button>` : ''}</div>`; }) : h`<p>No records yet.</p>`}</section><p class="soft">This keeps the dates and where each document is kept, not copies of the documents.</p>`],
   notices: ['Notices', () => h`${S.notices.length ? S.notices.map(noticePanel) : h`<p>No notices.</p>`}`],
@@ -323,7 +357,7 @@ const PAGES = {
 const passwordForm = (cls, first) => h`<form class="${cls}" data-form-act="password">${first ? h`<h1>Choose your own password</h1><br>` : h`<h2>Change password</h2>`}<label>${first ? 'Temporary password' : 'Current password'}<input type="password" name="current" autocomplete="current-password" required></label><label>New password<span class="hint">At least 10 characters. Three random words works well.</span><input type="password" name="password" autocomplete="new-password" minlength="10" required></label><p class="err" role="alert"></p><button class="btn">Change password</button></form>`;
 function more() {
   if (page) return h`<button class="link" data-act="back">Back</button><div class="top" style="margin-top:4px"><h1>${PAGES[page][0]}</h1></div>${PAGES[page][1]()}`;
-  const list = own() ? ['staff', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
+  const list = own() ? ['staff', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
   return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><strong>${PAGES[k][0]}</strong>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
 }
 
@@ -372,7 +406,7 @@ const FORMS = {
     sheet(j.id ? 'Change job' : 'Add a job', h`${field('What needs doing', 'title', 'text', j.title, h`required maxlength="100"`)}<label>Details<span class="hint">Optional. Anything they need to know.</span><textarea name="details" rows="2" maxlength="500">${j.details}</textarea></label>
       <div class="two">${field('Day', 'date', 'date', d, h`required min="${S.now.date}"`)}${field('Done by', 'due', 'time', j.due, REQ)}</div>
       ${pick('Who does it', 'who', [['shop', 'Anyone in the shop'], ['po', 'Anyone on the Post Office counter'], ...S.staff.filter(u => u.active || u.id === j.user_id).sort((a, b) => shiftsOn(b.id, d).length - shiftsOn(a.id, d).length || a.name.localeCompare(b.name)).map(u => [u.id, u.name])], j.user_id || j.area)}
-      ${pick('How often', 'repeat', [['once', 'Just that day'], ['daily', 'Every day from then'], ['weekly', 'Every week on that day']], j.repeat || 'daily')}`,
+      ${pick('How often', 'repeat', [['once', 'Just that day'], ['daily', 'Every day from then'], ['weekly', 'Every week on that day']], j.repeat || 'daily')}<label class="tick"><input type="checkbox" name="alert" ${j.alert === 0 ? '' : 'checked'}>Alert me if it’s missed</label>`,
       'saveJob', j.id, 'Save job', j.id ? h`<button type="button" class="btn line" data-act="deleteJob" data-id="${j.id}" data-date="${d}" data-sure="${j.repeat === 'once' ? 'Tap again to delete' : 'Tap again to stop it'}">${j.repeat === 'once' ? 'Delete' : 'Stop from this day'}</button>` : '');
     rostered();
   },
@@ -469,12 +503,29 @@ function signIn(setup) {
 function firstPassword() { $('#app').innerHTML = signInPage(passwordForm('', true)); }
 
 /* ---------- events ---------- */
+// Stop alerts coming to this device.
+async function dropDevice() {
+  const sub = !api.demo && own() && await mySubscription(); if (!sub) return;
+  await api.post('removeDevice', { endpoint: sub.endpoint }); await sub.unsubscribe();
+}
 const ACTIONS = {
+  async alertsOn() {
+    if (await Notification.requestPermission() !== 'granted') { device = await checkDevice(); return render(); }
+    await navigator.serviceWorker.register('/sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    await (await reg.pushManager.getSubscription())?.unsubscribe();
+    const key = Uint8Array.from(atob(S.push.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => { throw new Error('This device wouldn’t turn alerts on. Check your connection and try again.'); });
+    const ua = navigator.userAgent, label = /iPhone/.test(ua) ? 'iPhone' : isPhone ? 'iPad' : /Android/.test(ua) ? 'Android phone' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows laptop' : 'Laptop';
+    await act('addDevice', { ...sub.toJSON(), label }); device = 'on'; render();
+  },
+  async alertsOff() { await dropDevice(); device = 'off'; await load(); toast('Alerts are off for this device'); },
+  async removeDevice(d) { await act('removeDevice', { id: +d.id }); device = await checkDevice(); render(); },
   stepOut() { stepped = true; tab = 'rota'; render(); scrollTo(0, 0); }, stepIn: () => shutter(() => { stepped = false; render(); }),
   async startShift(d) { await api.post('startShift', { id: +d.id }); stepped = false; await shutter(load); },
   close: closeSheet, back() { page = null; render(); scrollTo(0, 0); }, csv, mine(d) { mineOnly = !!d.on; render(); },
   expand(d) { hoursView = hoursView === +d.id ? null : +d.id; render(); },
-  async signout() { if (api.demo) { location.href = '../'; return; } await api.post('logout'); page = null; tab = 'today'; week = picked = null; await load(); },
+  async signout() { if (api.demo) { location.href = '../'; return; } await dropDevice().catch(() => {}); await api.post('logout'); page = null; tab = 'today'; week = picked = null; await load(); },
   async reset() { api.reset(); toast('Sample data put back'); await load(); },
   publish: () => act('publishWeek', { week: S.week, on: !S.published.includes(S.week) }), copyWeek: () => act('copyWeek', { week: S.week }),
   clearFind() { found = null; query = ''; render(); },
@@ -484,6 +535,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = b.dataset;
   if (d.tab) {
+    $('#banner').innerHTML = '';
     tab = d.tab; page = boardDay = null; scrollTo(0, 0);
     // Each section starts on the current week.
     if (S.week !== mondayOf(S.now.date)) { week = picked = null; return load(); }
@@ -491,7 +543,7 @@ document.addEventListener('click', async e => {
   }
   if (d.board) { boardDay = addDays(boardDay ?? S.now.date, +d.board); return render(); }
   if (d.money) { moneyTab = d.money; return render(); }
-  if (d.page) { page = d.page; render(); return scrollTo(0, 0); }
+  if (d.page) { tab = 'more'; page = d.page; if (page === 'alerts') { device = null; checkDevice().then(x => { device = x; if (page === 'alerts') render(); }); } render(); return scrollTo(0, 0); }
   if (d.day) { picked = d.day; return render(); }
   if (d.week) { const next = addDays(S.week, +d.week); picked = null; week = next; return load(); }
   if (d.form) { if (d.form === 'invoice') scan = null; return FORMS[d.form](d); }
@@ -530,4 +582,8 @@ document.addEventListener('input', e => { if (e.target.closest('#sheet')) { till
 const refresh = () => { if (!document.hidden && S && !$('#sheet').open && !document.activeElement?.matches('input,select,textarea')) load(); };
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 30_000);
+// Tapping an alert opens the Jobs tab.
+const openJobs = () => { tab = 'board'; page = boardDay = null; if (S) render(); };
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'jobs' && S && own()) openJobs(); });
+if (location.hash === '#jobs') { tab = 'board'; history.replaceState(null, '', location.pathname); }
 load();

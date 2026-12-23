@@ -12,6 +12,7 @@ export const mondayOf = d => addDays(d, -dow(d));
 export const weekDays = w => [0, 1, 2, 3, 4, 5, 6].map(i => addDays(w, i));
 export const mins = t => +t.slice(0, 2) * 60 + +t.slice(3);
 export const toTime = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+export const clock = t => { const H = +t.slice(0, 2), m = t.slice(3); return (H % 12 || 12) + (m === '00' ? '' : ':' + m) + (H < 12 ? 'am' : 'pm'); };
 export const worked = x => x.absent ? 0 : mins(x.end) - mins(x.start) - (x.break_min || 0);
 export const total = list => list.reduce((n, x) => n + worked(x), 0);
 export const overlaps = (a, b) => a.date === b.date && mins(a.start) < mins(b.end) && mins(b.start) < mins(a.end);
@@ -38,6 +39,9 @@ export function gaps(shifts, open) {
 // Whether a job on the notice board is for a given day. Jobs are once, daily or weekly.
 export const jobOn = (j, d) => d >= (j.date || '') && (!j.until || d <= j.until)
   && (j.repeat === 'once' ? d === j.date : j.repeat === 'weekly' ? dow(d) === dow(j.date) : true);
+
+// The jobs for a day. Repeating jobs take a day off when that counter is closed.
+export const jobsFor = (jobs, d, hours, special) => jobs.filter(j => jobOn(j, d) && (j.repeat === 'once' || openOn(hours, special, j.area, d)));
 
 // Whether a job belongs to a shift: given to that person, or for whoever is on that counter when it is due.
 export const forShift = (j, s) => jobOn(j, s.date) && (j.user_id ? j.user_id === s.user_id

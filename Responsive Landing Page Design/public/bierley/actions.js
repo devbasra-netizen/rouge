@@ -1,5 +1,6 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
 import { AREAS, addDays, dow, forShift, isDate, isTime, jobOn, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js';
 import { DEFAULT_HOURS } from './schema.js';
 
 export class Refused extends Error {}
@@ -60,6 +61,9 @@ export function state(s, me, now, week) {
     jobs: s.all('jobs').filter(j => (j.until || (j.repeat === 'once' ? j.date : now.date)) >= addDays(now.date, -JOB_DAYS)),
     ticks: s.all('ticks').filter(x => x.date >= addDays(now.date, -JOB_DAYS)),
     invoices: own ? s.all('invoices').filter(r => r.date >= addDays(now.date, -400) || !r.paid).map(brief).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id) : [],
+    alerts: own ? alertSettings(s) : null,
+    alertLog: own ? s.all('alerts').slice(-30).reverse().map(({ key, ...a }) => a) : [],
+    push: own ? { key: JSON.parse(s.get('settings', { key: 'push_keys' })?.value || '{}').publicKey, devices: s.all('devices', { user_id: me.id }).map(d => ({ id: d.id, label: d.label, date: d.date, tail: d.endpoint.slice(-24) })) } : null,
     audit: own ? s.all('audit').slice(-60).reverse() : [],
   };
 }
@@ -152,7 +156,7 @@ const STAFF = {
   endShift(s, me, b, { now }) {
     const x = s.get('shifts', { id: b.id });
     need(x && x.user_id === me.id && x.date === now.date && x.started && !x.ended, 'That shift isn’t open.');
-    const left = s.all('jobs').filter(j => forShift(j, x) && !s.get('ticks', { job_id: j.id, date: x.date }));
+    const left = jobsOnDay(s, x.date).filter(j => forShift(j, x) && !s.get('ticks', { job_id: j.id, date: x.date }));
     const note = optional(b.end_note, 200);
     need(!left.length || note, 'Say why the jobs aren’t done.');
     s.update('shifts', x.id, { ended: now.time, end_note: note });
@@ -334,6 +338,7 @@ const OWNER = {
     const old = s.get('users', { id: b.id }) || no('That person is not on the staff list.');
     need(old.id !== me.id || (u.active && u.role === 'owner'), 'You cannot remove your own owner access.');
     s.update('users', old.id, u);
+    if (!u.active || u.role !== 'owner') s.all('devices', { user_id: old.id }).forEach(d => s.remove('devices', d.id));
     if (!u.active) {
       ctx.revoke(old.id);
       s.all('jobs', { user_id: old.id }).filter(j => !j.until && (j.repeat !== 'once' || j.date >= ctx.now.date)).forEach(j => s.update('jobs', j.id, { user_id: null }));
@@ -371,7 +376,7 @@ const OWNER = {
     // A new job can't start already overdue.
     if (!old && date === now.date && b.due <= now.time) { need(repeats, 'That time has already passed today.'); date = addDays(date, step); }
     const j = {
-      title: text(b.title, 100, 'the job'), details: optional(b.details, 500), date, due: b.due, repeat: b.repeat, until: null,
+      title: text(b.title, 100, 'the job'), details: optional(b.details, 500), date, due: b.due, repeat: b.repeat, until: null, alert: b.alert === false ? 0 : 1,
       user_id: person?.id ?? null, area: person ? s.get('shifts', { user_id: person.id, date })?.area ?? 'shop' : b.who,
     };
     if (old && old.repeat !== 'once' && (old.date || '') < date) {
@@ -393,6 +398,24 @@ const OWNER = {
     }
     s.remove('jobs', j.id); s.all('ticks', { job_id: j.id }).forEach(x => s.remove('ticks', x.id));
     return ['Job deleted', `Deleted job: ${j.title}`];
+  },
+  saveAlerts(s, me, b) {
+    const grace = Number(b.grace), late_min = Number(b.late_min);
+    need([0, 15, 30, 60].includes(grace) && [5, 15, 30].includes(late_min), 'Choose how long to wait.');
+    setting(s, 'alerts', JSON.stringify({ missed: !!b.missed, grace, late: !!b.late, late_min, left: !!b.left }));
+    return ['Alerts saved', 'Changed the alert settings'];
+  },
+  addDevice(s, me, b, { now }) {
+    const k = b.keys || {};
+    need(goodEndpoint(b.endpoint) && /^[\w-]{80,100}={0,2}$/.test(k.p256dh) && /^[\w-]{16,32}={0,2}$/.test(k.auth), 'This browser can’t receive alerts.');
+    need(s.all('devices', { user_id: me.id }).length < 10, 'Remove an old device first.');
+    s.all('devices', { endpoint: b.endpoint }).forEach(d => s.remove('devices', d.id));
+    s.insert('devices', { user_id: me.id, endpoint: b.endpoint, p256dh: k.p256dh, auth: k.auth, label: optional(b.label, 40) || 'Phone', date: now.date });
+    return ['Alerts are on for this device', null];
+  },
+  removeDevice(s, me, b) {
+    s.all('devices', { user_id: me.id }).filter(d => d.id === b.id || (b.endpoint && d.endpoint === b.endpoint)).forEach(d => s.remove('devices', d.id));
+    return ['Alerts are off for that device', null];
   },
   saveSpecial(s, me, b) {
     need(isDate(b.date), 'Choose a date.');
