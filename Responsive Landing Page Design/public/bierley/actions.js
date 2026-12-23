@@ -1,0 +1,380 @@
+// Everything staff and the owner can do. Permission checks live here, not in the browser.
+import { AREAS, addDays, dow, isDate, isTime, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js';
+import { DEFAULT_HOURS } from './schema.js';
+
+export class Refused extends Error {}
+const no = msg => { throw new Refused(msg); };
+const need = (ok, msg) => ok || no(msg);
+const text = (v, max, label) => {
+  const s = String(v ?? '').trim();
+  need(s, `Enter ${label}.`); need(s.length <= max, `Keep ${label} under ${max} characters.`);
+  return s;
+};
+const optional = (v, max) => String(v ?? '').trim().slice(0, max);
+const span = b => {
+  need(isDate(b.date), 'Choose a date.');
+  need(isTime(b.start) && isTime(b.end), 'Enter a start and finish time.');
+  need(mins(b.end) > mins(b.start), 'The finish time must be after the start time.');
+  const brk = Number(b.break_min || 0);
+  need(Number.isInteger(brk) && brk >= 0 && brk < mins(b.end) - mins(b.start), 'The break must be shorter than the shift.');
+  return { date: b.date, start: b.start, end: b.end, break_min: brk };
+};
+const hoursOf = s => JSON.parse(s.get('settings', { key: 'hours' })?.value || 'null') || DEFAULT_HOURS;
+const specialOf = s => JSON.parse(s.get('settings', { key: 'special' })?.value || '[]');
+const leaveStart = s => +(s.get('settings', { key: 'leave_start' })?.value || 1);
+const setting = (s, key, value) => { const r = s.get('settings', { key }); r ? s.update('settings', r.id, { value }) : s.insert('settings', { key, value }); };
+const pence = (v, label) => {
+  const n = v === '' || v == null ? 0 : Math.round(Number(v) * 100);
+  need(Number.isInteger(n) && n >= 0 && n < 1e8, `Enter ${label} in pounds, such as 120.50.`);
+  return n;
+};
+const unsign = (s, x) => x.user_id && s.all('signoffs', { user_id: x.user_id, week: mondayOf(x.date) }).forEach(r => s.remove('signoffs', r.id));
+const nameOf = (s, id) => s.get('users', { id })?.name ?? 'Someone';
+
+const brief = ({ text, ...r }) => r;
+
+export function state(s, me, now, week) {
+  const own = me.role === 'owner';
+  week = mondayOf(isDate(week) ? week : now.date);
+  const lo = addDays(week < now.date ? week : mondayOf(now.date), -7);
+  const hi = addDays(week > now.date ? week : mondayOf(now.date), 28);
+  const inRange = r => r.date >= lo && r.date < hi;
+  const published = s.all('published').map(p => p.week);
+  const shifts = s.all('shifts').filter(x => inRange(x) && (own || published.includes(mondayOf(x.date))))
+    .map(x => own || x.user_id === me.id ? x : { ...x, absent: 0 });
+  const visible = new Set(shifts.map(x => x.id));
+  const mine = r => own || r.user_id === me.id;
+  return {
+    now, week, published, shifts, hours: hoursOf(s), special: specialOf(s), leave_start: leaveStart(s),
+    me: { id: me.id, name: me.name, username: me.username, role: me.role, phone: me.phone, holiday_days: me.holiday_days, po_trained: me.po_trained, must_change: me.must_change },
+    staff: s.all('users').map(u => own
+      ? { id: u.id, name: u.name, username: u.username, role: u.role, po_trained: u.po_trained, phone: u.phone, rate_pence: u.rate_pence, holiday_days: u.holiday_days, active: u.active }
+      : { id: u.id, name: u.name, role: u.role, po_trained: u.po_trained, active: u.active }),
+    signoffs: s.all('signoffs').filter(r => mine(r) && r.week >= lo && r.week < hi).map(r => own ? r : { ...r, rate_pence: undefined }),
+    records: s.all('records').filter(mine),
+    takings: own ? s.all('takings').filter(r => r.date >= addDays(now.date, -400)).sort((a, b) => b.date.localeCompare(a.date)) : [],
+    timeoff: s.all('timeoff').filter(r => mine(r) && r.to_date >= addDays(now.date, -800)),
+    swaps: s.all('swaps').filter(w => ['open', 'taken'].includes(w.status) && visible.has(w.shift_id)),
+    notices: s.all('notices').reverse().slice(0, 20),
+    jobs: s.all('jobs'),
+    ticks: s.all('ticks', { date: now.date }),
+    invoices: own ? s.all('invoices').filter(r => r.date >= addDays(now.date, -400) || !r.paid).map(brief).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id) : [],
+    audit: own ? s.all('audit').slice(-60).reverse() : [],
+  };
+}
+
+function checkPerson(s, userId, sh, ignoreId) {
+  const u = s.get('users', { id: userId });
+  need(u?.active, 'That person is not on the staff list.');
+  need(sh.area !== 'po' || u.po_trained, `${u.name} is not marked as Post Office trained.`);
+  const clash = s.all('shifts', { user_id: userId, date: sh.date }).find(x => x.id !== ignoreId && overlaps(x, sh));
+  need(!clash, clash && `${u.name} is already working ${clash.start} to ${clash.end} that day.`);
+  need(!s.all('timeoff', { user_id: userId, status: 'approved' }).some(t => t.from_date <= sh.date && t.to_date >= sh.date), `${u.name} has approved time off that day.`);
+}
+const dropSwaps = (s, shift_id) => s.all('swaps', { shift_id }).forEach(w => ['open', 'taken'].includes(w.status) && s.update('swaps', w.id, { status: 'cancelled' }));
+const staffShift = (s, id, now) => {
+  const x = s.get('shifts', { id });
+  need(x && s.get('published', { week: mondayOf(x.date) }), 'That shift is no longer on the rota.');
+  need(x.date + x.start > now.date + now.time, 'That shift has already started.');
+  return x;
+};
+
+function leaveRequest(s, u, b) {
+  need(isDate(b.from_date) && isDate(b.to_date), 'Choose the first and last day.');
+  need(b.to_date >= b.from_date, 'The last day must be on or after the first day.');
+  need(b.to_date <= addDays(b.from_date, 60), 'Add up to 60 days at a time.');
+  need(['Holiday', 'Unpaid', 'Sick', 'Other'].includes(b.kind), 'Choose the type of time off.');
+  need(!s.all('timeoff', { user_id: u.id }).some(t => ['pending', 'approved'].includes(t.status) && t.from_date <= b.to_date && t.to_date >= b.from_date), 'There is already a request covering some of those days.');
+  const span = Math.round((Date.parse(b.to_date) - Date.parse(b.from_date)) / 864e5) + 1, days = Number(b.days);
+  need(b.kind !== 'Holiday' || (days > 0 && days <= span && Number.isInteger(days * 2)), 'Enter how many working days this uses, in whole or half days.');
+  s.insert('timeoff', { user_id: u.id, from_date: b.from_date, to_date: b.to_date, kind: b.kind, reason: optional(b.reason, 200), days: b.kind === 'Holiday' ? days : 0, status: 'pending' });
+}
+
+const STAFF = {
+  requestTimeOff(s, me, b, { now }) {
+    need(b.kind !== 'Sick', 'Tell the owner if you are off sick.');
+    need(isDate(b.from_date) && b.from_date >= now.date, 'Time off has to start today or later.');
+    leaveRequest(s, me, b);
+    return 'Request sent';
+  },
+  cancelTimeOff(s, me, b, { now }) {
+    const t = s.get('timeoff', { id: b.id });
+    need(t && t.user_id === me.id && ['pending', 'approved'].includes(t.status), 'That request can no longer be cancelled.');
+    need(t.status === 'pending' || t.from_date > now.date, 'That time off has already started.');
+    s.update('timeoff', t.id, { status: 'cancelled' });
+    return 'Request cancelled';
+  },
+  offerShift(s, me, b, { now }) {
+    const x = staffShift(s, b.shift_id, now);
+    need(x.user_id === me.id, 'You can only offer your own shifts.');
+    need(!s.all('swaps', { shift_id: x.id }).some(w => ['open', 'taken'].includes(w.status)), 'You have already offered this shift.');
+    s.insert('swaps', { shift_id: x.id, from_user: me.id, to_user: null, status: 'open' });
+    return 'Shift offered. It stays yours until the swap is approved';
+  },
+  cancelOffer(s, me, b) {
+    const w = s.get('swaps', { id: b.id });
+    need(w && ['open', 'taken'].includes(w.status), 'That offer has already been dealt with.');
+    if (w.from_user === me.id) s.update('swaps', w.id, { status: 'cancelled' });
+    else if (w.to_user === me.id) s.update('swaps', w.id, w.from_user ? { status: 'open', to_user: null } : { status: 'cancelled' });
+    else no('That is not your offer.');
+    return 'Withdrawn';
+  },
+  takeShift(s, me, b, { now }) {
+    const w = s.get('swaps', { id: b.id });
+    need(w?.status === 'open', 'Someone else has already asked for that shift.');
+    need(w.from_user !== me.id, 'That is already your shift.');
+    checkPerson(s, me.id, staffShift(s, w.shift_id, now));
+    s.update('swaps', w.id, { to_user: me.id, status: 'taken' });
+    return 'Sent to the owner to approve';
+  },
+  askOpen(s, me, b, { now }) {
+    const x = staffShift(s, b.shift_id, now);
+    need(!x.user_id, 'That shift has been filled.');
+    need(!s.all('swaps', { shift_id: x.id, status: 'taken' }).length, 'Someone else has already asked for that shift.');
+    checkPerson(s, me.id, x);
+    s.insert('swaps', { shift_id: x.id, from_user: null, to_user: me.id, status: 'taken' });
+    return 'Sent to the owner to approve';
+  },
+  tickJob(s, me, b, { now }) {
+    need(s.get('jobs', { id: b.id }), 'That job has been removed.');
+    const t = s.get('ticks', { job_id: b.id, date: now.date });
+    if (t) { need(t.user_id === me.id || me.role === 'owner', `${nameOf(s, t.user_id)} ticked this one.`); s.remove('ticks', t.id); return 'Unticked'; }
+    s.insert('ticks', { job_id: b.id, date: now.date, time: now.time, user_id: me.id });
+    return 'Done';
+  },
+  updateMe(s, me, b) { s.update('users', me.id, { phone: optional(b.phone, 30) }); return 'Phone number saved'; },
+};
+
+const OWNER = {
+  saveShift(s, me, b) {
+    need(AREAS[b.area], 'Choose the shop or the Post Office.');
+    const sh = { ...span(b), area: b.area, user_id: b.user_id ? Number(b.user_id) : null, note: optional(b.note, 120) };
+    const old = b.id && s.get('shifts', { id: b.id });
+    need(!b.id || old, 'That shift has been deleted.');
+    if (sh.user_id) checkPerson(s, sh.user_id, sh, b.id);
+    unsign(s, sh); if (old) unsign(s, old);
+    if (old) { s.update('shifts', old.id, { ...sh, absent: old.user_id === sh.user_id ? old.absent : 0 }); if (['user_id', 'date', 'start', 'end', 'area'].some(k => old[k] !== sh[k])) dropSwaps(s, old.id); }
+    else s.insert('shifts', { ...sh, absent: 0 });
+    return ['Shift saved', `${old ? 'Changed' : 'Added'} ${sh.user_id ? nameOf(s, sh.user_id) : 'an open shift'}: ${AREAS[sh.area]}, ${sh.date} ${sh.start} to ${sh.end}`];
+  },
+  deleteShift(s, me, b) {
+    const x = s.get('shifts', { id: b.id }) || no('That shift has already been deleted.');
+    dropSwaps(s, x.id); unsign(s, x); s.remove('shifts', x.id);
+    return ['Shift deleted', `Deleted ${x.user_id ? nameOf(s, x.user_id) : 'open'} shift on ${x.date} ${x.start} to ${x.end}`];
+  },
+  copyWeek(s, me, b) {
+    need(isDate(b.week) && dow(b.week) === 0, 'Choose a week.');
+    const days = weekDays(b.week), all = s.all('shifts');
+    need(!all.some(x => days.includes(x.date)), 'This week already has shifts. Delete them first if you want to copy over it.');
+    const from = all.filter(x => days.includes(addDays(x.date, 7)));
+    need(from.length, 'The week before has no shifts to copy.');
+    let open = 0;
+    for (const x of from) {
+      const sh = { ...x, date: addDays(x.date, 7), note: '', absent: 0 };
+      if (sh.user_id) try { checkPerson(s, sh.user_id, sh); } catch (e) { if (!(e instanceof Refused)) throw e; sh.user_id = null; open++; }
+      delete sh.id; s.insert('shifts', sh);
+    }
+    return [`${from.length} shifts copied` + (open ? `. ${open} left open because that person is off` : ''), `Copied the previous week into week of ${b.week}`];
+  },
+  publishWeek(s, me, b) {
+    need(isDate(b.week) && dow(b.week) === 0, 'Choose a week.');
+    const p = s.get('published', { week: b.week });
+    if (b.on && !p) s.insert('published', { week: b.week });
+    if (!b.on && p) s.remove('published', p.id);
+    return [b.on ? 'Published. Staff can see this week' : 'Hidden from staff', `${b.on ? 'Published' : 'Hid'} week of ${b.week}`];
+  },
+  decideTimeOff(s, me, b, { now }) {
+    const t = s.get('timeoff', { id: b.id });
+    need(t?.status === 'pending', 'That request has already been dealt with.');
+    if (b.ok && t.kind === 'Holiday' && b.days != null) {
+      const d = Number(b.days); need(d >= 0 && d <= 61 && Number.isInteger(d * 2), 'Enter the days in whole or half days.');
+      s.update('timeoff', t.id, { days: d });
+    }
+    s.update('timeoff', t.id, { status: b.ok ? 'approved' : 'declined' });
+    let freed = 0;
+    if (b.ok) for (const x of s.all('shifts', { user_id: t.user_id })) if (x.date >= t.from_date && x.date <= t.to_date) {
+      dropSwaps(s, x.id);
+      // A day that has gone can't be covered now, so it is marked as not worked instead.
+      if (x.date < now.date) { unsign(s, x); s.update('shifts', x.id, { absent: 1 }); } else { s.update('shifts', x.id, { user_id: null }); freed++; }
+    }
+    return [(b.ok ? 'Time off approved' : 'Time off declined') + (freed ? `. ${freed} shift${freed > 1 ? 's' : ''} now need cover` : ''), `${b.ok ? 'Approved' : 'Declined'} time off for ${nameOf(s, t.user_id)}, ${t.from_date} to ${t.to_date}`];
+  },
+  decideSwap(s, me, b) {
+    const w = s.get('swaps', { id: b.id });
+    need(w?.status === 'taken', 'That swap has already been dealt with.');
+    const x = s.get('shifts', { id: w.shift_id });
+    if (b.ok) {
+      need(x && x.user_id === w.from_user, 'That shift has changed since the request.');
+      checkPerson(s, w.to_user, x);
+      s.update('shifts', x.id, { user_id: w.to_user });
+      s.update('swaps', w.id, { status: 'approved' });
+    } else s.update('swaps', w.id, { status: 'declined' });
+    return [b.ok ? 'Approved. The rota is updated' : 'Declined', `${b.ok ? 'Approved' : 'Declined'} ${nameOf(s, w.to_user)} taking the shift on ${x?.date}`];
+  },
+  markAbsent(s, me, b, { now }) {
+    const x = s.get('shifts', { id: b.id });
+    need(x?.user_id, 'That shift is no longer on the rota.');
+    need(x.date <= now.date, 'You can only do this once the day of the shift arrives.');
+    unsign(s, x); s.update('shifts', x.id, { absent: b.on ? 1 : 0 });
+    return [b.on ? 'Marked as not worked' : 'Marked as worked', `Marked ${nameOf(s, x.user_id)} as ${b.on ? 'not having worked' : 'having worked'} ${x.date} ${x.start}`];
+  },
+  approveHours(s, me, b, { now }) {
+    need(isDate(b.week) && dow(b.week) === 0, 'Choose a week.');
+    need(addDays(b.week, 6) < now.date, 'You can approve a week once it has finished.');
+    const u = s.get('users', { id: b.user_id }) || no('Choose a member of staff.');
+    const list = s.all('shifts', { user_id: u.id }).filter(x => mondayOf(x.date) === b.week);
+    need(list.length, 'There are no hours to approve.');
+    need(!s.get('signoffs', { user_id: u.id, week: b.week }), 'Those hours are already approved.');
+    s.insert('signoffs', { user_id: u.id, week: b.week, mins: total(list), rate_pence: u.rate_pence });
+    return ['Hours approved', `Approved hours for ${u.name}, week of ${b.week}`];
+  },
+  saveRecord(s, me, b) {
+    need(s.get('users', { id: b.user_id }), 'Choose a member of staff.');
+    need(['Training', 'Document'].includes(b.kind), 'Choose training or document.');
+    for (const k of ['done_date', 'expiry_date']) need(!b[k] || isDate(b[k]), 'Check the dates.');
+    const r = { user_id: b.user_id, kind: b.kind, title: text(b.title, 80, 'a name for this record'), done_date: b.done_date || null, expiry_date: b.expiry_date || null, note: optional(b.note, 200) };
+    b.id ? s.update('records', b.id, r) : s.insert('records', r);
+    return ['Record saved', `Saved record for ${nameOf(s, r.user_id)}: ${r.title}`];
+  },
+  addTimeOff(s, me, b, ctx) {
+    const u = s.get('users', { id: b.user_id });
+    need(u?.active, 'Choose a member of staff.');
+    leaveRequest(s, u, b);
+    const t = s.all('timeoff', { user_id: u.id, status: 'pending' }).pop();
+    const [message] = OWNER.decideTimeOff(s, me, { id: t.id, ok: true }, ctx);
+    return [message.replace('approved', 'added'), `Added time off for ${u.name}, ${b.from_date} to ${b.to_date}`];
+  },
+  cancelStaffTimeOff(s, me, b) {
+    const t = s.get('timeoff', { id: b.id });
+    need(t?.status === 'approved', 'That time off has already been cancelled.');
+    s.update('timeoff', t.id, { status: 'cancelled' });
+    return ['Time off cancelled', `Cancelled time off for ${nameOf(s, t.user_id)}, ${t.from_date} to ${t.to_date}`];
+  },
+  deleteTakings(s, me, b) { const t = s.get('takings', { id: b.id }); if (t) s.remove('takings', t.id); return ['Takings deleted', `Deleted takings for ${t?.date}`]; },
+  saveInvoice(s, me, b, ctx) {
+    const old = b.id && s.get('invoices', { id: b.id });
+    need(!b.id || old, 'That invoice has been deleted.');
+    need(isDate(b.date), 'Enter the invoice date.');
+    need(!b.due_date || isDate(b.due_date), 'Check the date it is due.');
+    const r = { supplier: text(b.supplier, 60, 'the supplier'), number: optional(b.number, 40), date: b.date, due_date: b.due_date || null, total: pence(b.total, 'the total'), vat: pence(b.vat, 'the VAT'), paid: b.paid ? 1 : 0, note: optional(b.note, 300) };
+    need(r.total > 0, 'Enter the total.'); need(r.vat <= r.total, 'VAT cannot be more than the total.');
+    const same = r.number && s.all('invoices').find(x => x.id !== b.id && x.number?.toLowerCase() === r.number.toLowerCase() && x.supplier.toLowerCase() === r.supplier.toLowerCase());
+    need(!same, same && `Invoice ${r.number} from ${r.supplier} is already saved, dated ${same.date}.`);
+    if (b.file) { need(ctx.hasFile(b.file), 'The photo did not upload. Add it again.'); r.file = b.file; r.text = optional(b.text, 20000); }
+    old ? s.update('invoices', old.id, r) : s.insert('invoices', r);
+    return ['Invoice saved', `${old ? 'Changed' : 'Added'} invoice ${r.number} from ${r.supplier}, £${(r.total / 100).toFixed(2)}`];
+  },
+  payInvoice(s, me, b) {
+    const r = s.get('invoices', { id: b.id }) || no('That invoice has been deleted.');
+    s.update('invoices', r.id, { paid: b.on ? 1 : 0 });
+    return [b.on ? 'Marked as paid' : 'Marked as not paid', `Marked invoice ${r.number} from ${r.supplier} as ${b.on ? 'paid' : 'not paid'}`];
+  },
+  deleteInvoice(s, me, b) { const r = s.get('invoices', { id: b.id }); if (r) s.remove('invoices', r.id); return ['Invoice deleted', `Deleted invoice ${r?.number ?? ''} from ${r?.supplier ?? ''}`]; },
+  // Looks through suppliers, numbers, notes and the words read off each photo.
+  findInvoices(s, me, b) {
+    const words = optional(b.q, 80).toLowerCase().split(/\s+/).filter(Boolean);
+    need(words.length, 'Enter something to look for.');
+    const has = t => words.every(w => t.toLowerCase().includes(w));
+    const found = s.all('invoices').filter(r => has([r.supplier, r.number, r.note, r.date, (r.total / 100).toFixed(2), r.text].join(' ')))
+      .sort((x, y) => y.date.localeCompare(x.date)).slice(0, 100);
+    return ['', null, found.map(r => ({ ...brief(r), lines: (r.text || '').split('\n').filter(l => l.trim() && has(l)).slice(0, 3) }))];
+  },
+  deleteRecord(s, me, b) { s.remove('records', b.id); return ['Record deleted', 'Deleted a staff record']; },
+  saveTakings(s, me, b, { now }) {
+    need(isDate(b.date) && b.date <= now.date, 'Choose today or an earlier date.');
+    const r = { date: b.date, note: optional(b.note, 200) };
+    for (const [k, l] of [['sales', 'shop sales'], ['lottery', 'lottery sales'], ['scratch', 'scratchcard sales'], ['paypoint', 'PayPoint'], ['card', 'card payments'], ['prizes', 'prizes paid out'], ['paid_out', 'other cash paid out'], ['float_cash', 'the float'], ['counted', 'cash counted']]) r[k] = pence(b[k], l);
+    need(r.card <= takenIn(r), 'Card payments cannot be more than everything taken.');
+    const old = s.get('takings', { date: r.date });
+    old ? s.update('takings', old.id, r) : s.insert('takings', r);
+    return ['Till check saved', `${old ? 'Changed' : 'Added'} till check for ${r.date}`];
+  },
+  saveStaff(s, me, b, ctx) {
+    const name = text(b.name, 60, 'a name');
+    const username = text(b.username, 30, 'a username').toLowerCase();
+    need(/^[a-z0-9._-]{3,30}$/.test(username), 'Usernames need 3 or more letters or numbers, with no spaces.');
+    const rate = b.rate === '' || b.rate == null ? null : Math.round(Number(b.rate) * 100);
+    need(rate === null || (rate >= 0 && rate < 100000), 'Enter the hourly rate in pounds, such as 13.00.');
+    const hol = b.holiday_days === '' || b.holiday_days == null ? null : Number(b.holiday_days);
+    need(hol === null || (hol >= 0 && hol <= 60), 'Enter the holiday allowance in days.');
+    const u = { name, username, rate_pence: rate, holiday_days: hol, phone: optional(b.phone, 30), po_trained: b.po_trained ? 1 : 0, role: b.role === 'owner' ? 'owner' : 'staff', active: b.active === false ? 0 : 1 };
+    const same = s.get('users', { username });
+    need(!same || same.id === b.id, 'That username is taken.');
+    if (!b.id) {
+      const temp = ctx.temp();
+      s.insert('users', { ...u, active: 1, pw: ctx.hash(temp), must_change: 1 });
+      return ['Staff member added', `Added ${name}`, { username, temp }];
+    }
+    const old = s.get('users', { id: b.id }) || no('That person is not on the staff list.');
+    need(old.id !== me.id || (u.active && u.role === 'owner'), 'You cannot remove your own owner access.');
+    s.update('users', old.id, u);
+    if (!u.active) {
+      ctx.revoke(old.id);
+      s.all('shifts', { user_id: old.id }).filter(x => x.date > ctx.now.date).forEach(x => { dropSwaps(s, x.id); s.update('shifts', x.id, { user_id: null }); });
+      s.all('swaps', { to_user: old.id, status: 'taken' }).forEach(w => s.update('swaps', w.id, w.from_user ? { status: 'open', to_user: null } : { status: 'cancelled' }));
+      s.all('timeoff', { user_id: old.id, status: 'pending' }).forEach(t => s.update('timeoff', t.id, { status: 'cancelled' }));
+    }
+    return ['Details saved', `Updated ${name}${u.active ? '' : ' (login turned off)'}`];
+  },
+  resetPassword(s, me, b, ctx) {
+    const u = s.get('users', { id: b.id }) || no('That person is not on the staff list.');
+    need(u.id !== me.id, 'Change your own password from Account.');
+    const temp = ctx.temp();
+    s.update('users', u.id, { pw: ctx.hash(temp), must_change: 1 }); ctx.revoke(u.id);
+    return ['Password reset', `Reset the password for ${u.name}`, { username: u.username, temp }];
+  },
+  saveNotice(s, me, b, { now }) {
+    const n = { title: text(b.title, 80, 'a title'), body: text(b.body, 1000, 'a message') };
+    b.id ? s.update('notices', b.id, n) : s.insert('notices', { ...n, date: now.date });
+    return ['Notice posted', `Posted notice: ${n.title}`];
+  },
+  deleteNotice(s, me, b) { s.remove('notices', b.id); return ['Notice deleted', 'Deleted a notice']; },
+  saveJob(s, me, b) {
+    need(AREAS[b.area], 'Choose the shop or the Post Office.');
+    const j = { title: text(b.title, 100, 'the job'), area: b.area };
+    b.id ? s.update('jobs', b.id, j) : s.insert('jobs', j);
+    return ['Job saved', `Saved daily job: ${j.title}`];
+  },
+  deleteJob(s, me, b) { s.remove('jobs', b.id); s.all('ticks', { job_id: b.id }).forEach(t => s.remove('ticks', t.id)); return ['Job deleted', 'Deleted a daily job']; },
+  saveSpecial(s, me, b) {
+    need(isDate(b.date), 'Choose a date.');
+    const d = { date: b.date, label: text(b.label, 40, 'a name for the day') };
+    for (const a in AREAS) {
+      const h = b[a];
+      if (!h) { d[a] = null; continue; }
+      need(Array.isArray(h) && isTime(h[0]) && isTime(h[1]) && mins(h[1]) > mins(h[0]), 'Closing time must be after opening time.');
+      d[a] = [h[0], h[1]];
+    }
+    setting(s, 'special', JSON.stringify([...specialOf(s).filter(x => x.date !== d.date), d].sort((x, y) => x.date.localeCompare(y.date))));
+    return ['Special day saved', `Set special hours for ${d.label}, ${d.date}`];
+  },
+  deleteSpecial(s, me, b) {
+    setting(s, 'special', JSON.stringify(specialOf(s).filter(x => x.date !== b.date)));
+    return ['Back to normal hours', `Removed special hours for ${b.date}`];
+  },
+  saveHours(s, me, b) {
+    const out = {};
+    for (const a in AREAS) {
+      need(Array.isArray(b.hours?.[a]) && b.hours[a].length === 7, 'Enter hours for every day.');
+      out[a] = b.hours[a].map(h => {
+        if (!h) return null;
+        need(isTime(h[0]) && isTime(h[1]) && mins(h[1]) > mins(h[0]), 'Closing time must be after opening time.');
+        return [h[0], h[1]];
+      });
+    }
+    const m = Number(b.leave_start || 1); need(Number.isInteger(m) && m >= 1 && m <= 12, 'Choose the month the holiday year starts.');
+    setting(s, 'hours', JSON.stringify(out)); setting(s, 'leave_start', String(m));
+    return ['Opening hours saved', 'Changed the opening hours'];
+  },
+};
+
+export function run(s, me, action, body, ctx) {
+  const b = body && typeof body === 'object' ? body : {};
+  for (const k of ['id', 'shift_id', 'user_id']) if (b[k] != null && b[k] !== '') { b[k] = Number(b[k]); need(Number.isInteger(b[k]), 'That request was not valid.'); }
+  if (Object.hasOwn(STAFF, action)) return { message: STAFF[action](s, me, b, ctx) };
+  need(Object.hasOwn(OWNER, action), 'That action does not exist.');
+  need(me.role === 'owner', 'Only the owner can do that.');
+  const [message, log, extra] = OWNER[action](s, me, b, ctx);
+  if (log) s.insert('audit', { at: `${ctx.now.date} ${ctx.now.time}`, user_id: me.id, what: log });
+  return { message, extra };
+}
