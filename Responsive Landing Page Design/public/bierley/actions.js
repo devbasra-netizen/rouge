@@ -449,9 +449,13 @@ const OWNER = {
   },
 };
 
+const ON_SHIFT = ['tickJob', 'startShift', 'endShift'];
+
 export function run(s, me, action, body, ctx) {
   const b = body && typeof body === 'object' ? body : {};
   for (const k of ['id', 'shift_id', 'user_id']) if (b[k] != null && b[k] !== '') { b[k] = Number(b[k]); need(Number.isInteger(b[k]), 'That request was not valid.'); }
+  // Once a shift is started, staff can only tick off jobs or finish it.
+  if (me.role !== 'owner' && !ON_SHIFT.includes(action) && s.all('shifts', { user_id: me.id, date: ctx.now.date }).some(x => x.started && !x.ended)) no('Finish your shift first.');
   if (Object.hasOwn(STAFF, action)) return { message: STAFF[action](s, me, b, ctx) };
   need(Object.hasOwn(OWNER, action), 'That action does not exist.');
   need(me.role === 'owner', 'Only the owner can do that.');

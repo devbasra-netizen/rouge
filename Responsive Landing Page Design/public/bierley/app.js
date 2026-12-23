@@ -22,7 +22,7 @@ const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[
 const chev = h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
 /* ---------- state ---------- */
-let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, stepped = false, seenAlert = null, device = null;
+let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null;
 const own = () => S.me.role === 'owner';
 const who = id => S.staff.find(u => u.id === id)?.name ?? 'Former staff';
 const active = () => S.staff.filter(u => u.active);
@@ -38,7 +38,7 @@ let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3600); }
 async function load() {
   try { S = await api.state(week); week = S.week; if (!picked || !inWeek(picked)) picked = inWeek(S.now.date) ? S.now.date : S.week; render(); announce(); }
-  catch (e) { if (e.status === 401) { if (S) tab = 'today'; S = null; week = picked = page = null; hoursView = found = scan = boardDay = null; stepped = false; query = ''; signIn(e.setup); } else if (S) toast(e.message); else $('#app').innerHTML = h`<p class="loading">${e.message}</p>`; }
+  catch (e) { if (e.status === 401) { if (S) tab = 'today'; S = null; week = picked = page = null; hoursView = found = scan = boardDay = null; query = ''; signIn(e.setup); } else if (S) toast(e.message); else $('#app').innerHTML = h`<p class="loading">${e.message}</p>`; }
 }
 // When a new alert comes in while the owner has the app open, show it across the top.
 function announce() {
@@ -60,15 +60,17 @@ async function act(name, body, quiet) {
 const board = (name, logo) => h`<span>${logo ? h`<img src="${logo}" alt="${name}">` : name}</span>`;
 const sign = () => h`<div class="sign">${board(BRAND.shop, BRAND.shopLogo)}${board(BRAND.postOffice, BRAND.postOfficeLogo)}</div>`;
 const TABS = () => own() ? [['today', 'Today'], ['rota', 'Rota'], ['board', 'Jobs'], ['hours', 'Wages'], ['money', 'Money'], ['more', 'More']] : [['today', 'Today'], ['rota', 'Rota'], ['requests', 'Time off'], ['hours', 'Hours'], ['more', 'More']];
+const demoBar = () => api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button><a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a></span></div>`;
 function render() {
   if (S.me.must_change) return firstPassword();
+  // While on shift there is nothing else to open: just the job list.
   const live = !own() && openShift();
-  document.body.className = live && !stepped ? 'on-shift ' + live.area : '';
-  if (live && !stepped) { const y = scrollY; $('#app').innerHTML = shiftScreen(live); return scrollTo(0, y); }
+  document.body.className = live ? 'on-shift ' + live.area : '';
+  if (live) { const y = scrollY; $('#app').innerHTML = shiftScreen(live); return scrollTo(0, y); }
   if (!own() && tab === 'board') tab = 'today';
   const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, board: boardPage, requests, money, hours: own() ? ownerHours : myHours, more };
   const y = scrollY;
-  $('#app').innerHTML = h`${api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button><a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a></span></div>`}
+  $('#app').innerHTML = h`${demoBar()}
     ${sign()}
     <nav class="tabs" aria-label="Main">${TABS().map(([k, l]) => h`<button data-tab="${k}" ${tab === k || (own() && tab === 'requests' && k === 'today') ? h`aria-current="page"` : ''}>${icon(k)}${l}${k === (own() ? 'today' : 'requests') && n ? h`<b aria-label="${n} waiting">${n}</b>` : ''}${k === 'board' && todo ? h`<b aria-label="${todo} overdue">${todo}</b>` : ''}</button>`)}<div class="me"><strong>${S.me.name}</strong><button class="link" data-act="signout">${api.demo ? 'Leave demo' : 'Sign out'}</button></div></nav>
     <main>${views[tab]()}</main>`;
@@ -142,7 +144,7 @@ function shiftScreen(s) {
   const d = S.now.date, all = jobsOn(d).filter(j => forShift(j, s)), left = all.filter(j => !tickOf(j, d)), did = all.filter(j => tickOf(j, d));
   const over = jobsOn(d).filter(j => !j.user_id && j.area === s.area && !tickOf(j, d) && !all.includes(j) && j.due && mins(j.due) <= mins(s.start)), [first, ...rest] = left;
   const line = j => h`<button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!tickOf(j, d)}"><i></i><span><strong>${j.title}</strong>${j.details && !tickOf(j, d) ? h`<br>${j.details}` : ''}<br><span class="small ${jobState(j, d) === 'missed' ? 'bad' : 'soft'}">${tickOf(j, d) ? `Done ${t12(tickOf(j, d).time)}${tickOf(j, d).user_id !== S.me.id ? ` by ${who(tickOf(j, d).user_id)}` : ''}` : timeLeft(j)}</span></span></button>`;
-  return h`<div class="shift"><div class="bartop"><span><strong>${S.me.name}</strong>, ${AREAS[s.area]} until ${t12(s.end)}</span><button data-act="stepOut">See the rota</button></div>
+  return h`${demoBar()}<div class="shift"><div class="bartop"><span><strong>${S.me.name}</strong>, ${AREAS[s.area]} until ${t12(s.end)}</span><span class="small">Started ${t12(s.started)}</span></div>
     <h1>Put your phone away</h1><p class="lead">Get these jobs done. Only pick it up to tick one off.</p>
     ${all.length ? h`<p class="count"><strong>${did.length} of ${all.length}</strong> done</p>${segments(all, d)}` : ''}
     <div class="shiftcols"><div>${first ? h`<section class="nextjob ${jobState(first, d)}"><h2>Do this next</h2><p class="what">${first.title}</p>${first.details ? h`<p class="how">${first.details}</p>` : ''}<p class="by">${timeLeft(first)}</p><button class="btn" data-act="tickJob" data-id="${first.id}">I’ve done this</button></section>`
@@ -151,7 +153,7 @@ function shiftScreen(s) {
     <div>${over.length ? h`<section class="card"><h2>Left over from earlier</h2>${over.map(line)}</section>` : ''}
       ${did.length ? h`<section class="card"><h2>Done</h2>${did.map(line)}</section>` : ''}
       ${S.notices[0] ? h`<section class="card"><h2>${S.notices[0].title}</h2><p style="white-space:pre-line">${S.notices[0].body}</p></section>` : ''}</div></div>
-    <button class="btn line finish" data-form="finish" data-id="${s.id}">Finish shift</button></div>`;
+    ${S.now.time >= s.end ? h`<p style="margin:6px 0 4px">Your shift ended at ${t12(s.end)}. Finish it before you go.</p>` : ''}<button class="btn line finish" data-form="finish" data-id="${s.id}">Finish shift</button></div>`;
 }
 // The shop shutter comes down, the screen changes behind it, and it rolls back up.
 async function shutter(change) {
@@ -175,7 +177,7 @@ function myToday() {
   return h`<div class="top"><h1>Hello ${S.me.name}</h1><p class="soft">${day(S.now.date)}</p></div>
   ${ended && !now ? h`<div class="panel row finished"><div>You finished at ${t12(ended.ended)}.</div>${api.demo || S.now.time < ended.end ? h`<button class="link" data-act="startShift" data-id="${ended.id}">Go back on shift</button>` : ''}</div>` : ''}
   <div class="cols"><div>${next ? h`<section class="ticket ${next.area}"><h3>${label}, ${AREAS[next.area]}</h3><p class="when num">${t12(next.start)} to ${t12(next.end)}</p>
-    <p>${hrs(worked(next))} paid${next.break_min ? `, ${next.break_min} minute break` : ''}</p>${next.note && h`<p>${next.note}</p>`}${now?.started ? h`<button class="btn start" data-act="stepIn">Back to your jobs</button>` : ready ? h`<button class="btn start" data-act="startShift" data-id="${now.id}">Start shift</button>` : now ? h`<p style="margin-top:10px">You can start from ${t12(toTime(Math.max(0, mins(now.start) - 30)))}.</p>` : ''}</section>
+    <p>${hrs(worked(next))} paid${next.break_min ? `, ${next.break_min} minute break` : ''}</p>${next.note && h`<p>${next.note}</p>`}${ready ? h`<button class="btn start" data-act="startShift" data-id="${now.id}">Start shift</button><p class="small" style="margin-top:10px">You’ll only see your jobs until you finish.</p>` : now ? h`<p style="margin-top:10px">You can start from ${t12(toTime(Math.max(0, mins(now.start) - 30)))}.</p>` : ''}</section>
     ${next.date !== S.now.date ? jobsPanel() : ''}${jobsPanel(next.date)}</div><div><section class="panel"><h2>Who’s working that day</h2>${mates.length ? mates.map(s => h`<div class="row"><div>${who(s.user_id)}</div><span class="num">${t12(s.start)} to ${t12(s.end)}</span><span class="tag ${s.area}">${AREAS[s.area]}</span></div>`) : h`<p>Nobody else is on the rota that day.</p>`}</section>`
     : h`<section class="panel"><h2>No shifts coming up</h2><p>Your next shift will show here once the rota is published.</p></section>${jobsPanel()}</div><div>`}${coverPanel(true)}${noticePanel(S.notices[0])}</div></div>`;
 }
@@ -521,8 +523,7 @@ const ACTIONS = {
   },
   async alertsOff() { await dropDevice(); device = 'off'; await load(); toast('Alerts are off for this device'); },
   async removeDevice(d) { await act('removeDevice', { id: +d.id }); device = await checkDevice(); render(); },
-  stepOut() { stepped = true; tab = 'rota'; render(); scrollTo(0, 0); }, stepIn: () => shutter(() => { stepped = false; render(); }),
-  async startShift(d) { await api.post('startShift', { id: +d.id }); stepped = false; await shutter(load); },
+  async startShift(d) { await api.post('startShift', { id: +d.id }); await shutter(load); },
   close: closeSheet, back() { page = null; render(); scrollTo(0, 0); }, csv, mine(d) { mineOnly = !!d.on; render(); },
   expand(d) { hoursView = hoursView === +d.id ? null : +d.id; render(); },
   async signout() { if (api.demo) { location.href = '../'; return; } await dropDevice().catch(() => {}); await api.post('logout'); page = null; tab = 'today'; week = picked = null; await load(); },
@@ -566,7 +567,7 @@ document.addEventListener('submit', async e => {
   try {
     if (name === 'findInvoices') { query = b.q; found = (await api.post(name, b)).extra; render(); btn.disabled = false; return; }
     if (name === 'saveInvoice' && scan) Object.assign(b, { file: scan.file, text: scan.text });
-    if (name === 'endShift') { const x = await api.post(name, b); closeSheet(); stepped = false; tab = 'today'; await shutter(load); toast(x.message); return; }
+    if (name === 'endShift') { const x = await api.post(name, b); closeSheet(); tab = 'today'; await shutter(load); toast(x.message); return; }
     if (name === 'approveOff') await act('decideTimeOff', { ...b, ok: true });
     else if (name === 'saveSpecial') await act(name, { date: b.date, label: b.label, ...Object.fromEntries(Object.keys(AREAS).map(a => [a, b[a + '_a'] || b[a + '_b'] ? [b[a + '_a'], b[a + '_b']] : null])) });
     else if (name === 'saveHours') await act(name, { leave_start: b.leave_start, hours: Object.fromEntries(Object.keys(AREAS).map(a => [a, DAYS.map((_, i) => b[a + i + 'a'] || b[a + i + 'b'] ? [b[a + i + 'a'], b[a + i + 'b']] : null)])) });
