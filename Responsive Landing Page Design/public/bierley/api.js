@@ -1,12 +1,13 @@
 // The demo: the real rules running in the browser on sample data.
 // Changes are kept on this device only, so the staff page and the admin page share them.
-import { memoryStore, DEFAULT_HOURS } from './schema.js?v=a9ee23bf4a';
-import { run, state } from './actions.js?v=a9ee23bf4a';
-import { checkAlerts } from './alerts.js?v=a9ee23bf4a';
-import { guess } from './invoice-text.js?v=a9ee23bf4a';
-import { addDays, dow, mins, mondayOf, toTime } from './rules.js?v=a9ee23bf4a';
+import { memoryStore, DEFAULT_HOURS } from './schema.js?v=0574d474ef';
+import { run, state } from './actions.js?v=0574d474ef';
+import { checkAlerts } from './alerts.js?v=0574d474ef';
+import { ask, assistantState, claude, quick, record } from './assistant.js?v=0574d474ef';
+import { guess } from './invoice-text.js?v=0574d474ef';
+import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=0574d474ef';
 
-const KEY = 'bierley-demo-5', page = document.documentElement.dataset.as;
+const KEY = 'bierley-demo-6', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
 
 function sample() {
@@ -19,7 +20,7 @@ function sample() {
     { date: `${n}-12-25`, label: 'Christmas Day', shop: null, po: null }, { date: `${n}-12-26`, label: 'Boxing Day', shop: ['09:00', '17:00'], po: null },
     { date: `${n + 1}-01-01`, label: 'New Year’s Day', shop: ['10:00', '16:00'], po: null }]);
   s.insert('settings', { key: 'special', value: JSON.stringify(special) });
-  const PO = ['Yusuf', 'Jason', 'Andy', 'Hazel', 'Yusuf', 'Hazel'], AM = ['Kieran', 'Henmat', 'Kieran', 'Sam', 'Kieran', 'Jason', 'Henmat'], PM = ['Priya', 'Sam', 'Henmat', 'Priya', 'Sam', 'Andy', 'Sam'];
+  const PO = ['Yusuf', 'Jason', 'Andy', 'Hazel', 'Yusuf', 'Hazel'], AM = ['Kieran', 'Henmat', 'Kieran', 'Sam', 'Kieran', 'Jason', 'Henmat'], PM = ['Priya', 'Sam', 'Henmat', 'Owner', 'Sam', 'Andy', 'Sam'];
   // The staff page is Yusuf's, so Yusuf always works today.
   const td = dow(today); if (PO[td]) PO[td] = 'Yusuf';
   // Anything made up that looks bad goes to a placeholder, never to a real member of staff. Sam and Priya are invented.
@@ -33,7 +34,7 @@ function sample() {
   }
   if (!s.all('shifts', { user_id: id.Yusuf, date: today }).length) s.insert('shifts', { user_id: id.Yusuf, date: today, area: 'shop', start: '09:00', end: '17:00', break_min: 30, note: '', absent: 0 });
   const clock = now().time;
-  for (const x of s.all('shifts')) if (x.user_id && x.user_id !== id.Yusuf && (x.date < today || (x.date === today && x.start < clock))) {
+  for (const x of s.all('shifts')) if (x.user_id && ![id.Yusuf, id.Owner].includes(x.user_id) && (x.date < today || (x.date === today && x.start < clock))) {
     s.update('shifts', x.id, { started: toTime(mins(x.start) + (x.user_id === id['Sam'] && x.date < today ? 9 : -4)), ended: x.date < today || x.end < clock ? toTime(mins(x.end) + 3) : null });
   } else if (x.user_id === id.Yusuf && x.date < today) s.update('shifts', x.id, { started: x.start, ended: x.end });
   for (const w of [-14, -7, 0, 7]) s.insert('published', { week: on(w) });
@@ -55,6 +56,10 @@ function sample() {
   job('Restock the envelopes', at(45), 'Yusuf', 'once', today);
   job('Wipe down the counter and card machine', at(75), 'Yusuf', 'once', today);
   job('Check the Booker delivery against the invoice', '11:00', AM[(td + 1) % 7], 'once', addDays(today, 1), 'Write down anything missing before it goes on the shelf.');
+  job('Place the Booker order', '16:00', 'Owner', 'weekly', on(-14));
+  job('Bank the takings', '15:00', 'Owner', 'weekly', on(-10));
+  s.insert('settings', { key: 'ai_profile', value: JSON.stringify({ call_me: '', in_charge: id.Hazel, length: 'short', notes: 'The Booker order has to be in by 4pm on Mondays.\nSaturdays before noon are the busiest time.\nI like two weeks’ notice for holidays.' }) });
+  for (let n = 1; n < 14; n++) for (const j of s.all('jobs', { user_id: id.Owner })) if (jobOn(j, addDays(today, -n))) s.insert('ticks', { job_id: j.id, date: addDays(today, -n), time: '14:20', user_id: id.Owner, late: 0 });
   let slips = 0;
   for (let n = 0; n < 12; n++) jobs.slice(0, 3).forEach((j, i) => {
     const date = addDays(today, -n), due = ['08:00', '10:00', '18:00'][i], time = ['06:45', '09:20', '17:10'][i], name = (i === 2 ? PM : AM)[dow(date)];
@@ -89,6 +94,9 @@ function open() {
 }
 open();
 const me = () => s.get('users', { username: page === 'admin' ? 'owner' : 'yusuf' }) || s.all('users')[0];
+// The owner's own API key. It lives in this tab only, and goes nowhere except Anthropic.
+const KEYNAME = 'bierley-claude-key';
+let key = null; try { key = sessionStorage.getItem(KEYNAME); } catch { /* kept in memory instead */ }
 const files = new Map();
 const here = p => new URL(p, import.meta.url).href;
 
@@ -98,7 +106,16 @@ export const api = {
   async state(week) {
     if (!page) throw Object.assign(new Error('Choose a page'), { status: 401 });
     open(); checkAlerts(s, now()); save();
-    return state(s, me(), now(), week);
+    return state(s, me(), now(), week, page === 'admin' ? assistantState(s, me(), now(), !!key) : null);
+  },
+  setKey(k) {
+    if (k && !/^sk-ant-[\w-]{20,}$/.test(k)) throw new Error('That doesn’t look like a Claude API key. They start with sk-ant-.');
+    key = k; try { k ? sessionStorage.setItem(KEYNAME, k) : sessionStorage.removeItem(KEYNAME); } catch { /* memory only */ }
+  },
+  async ask(text, onStep) {
+    if (!key) throw new Error('Add your API key first.');
+    const t = now(), out = await ask(s, me(), text, t, claude({ key, browser: true }), onStep);
+    open(); record(s, me(), t, out); save();
   },
   fileUrl: name => files.get(name) || '#',
   // Reads the photo on this device. It is never uploaded.
@@ -117,6 +134,7 @@ export const api = {
     if (name === 'password') throw new Error('There are no passwords in the demo.');
     if (name === 'testAlert') { s.insert('alerts', { key: 'test:' + Date.now(), ...now(), title: 'Test alert', body: 'Alerts from the shop will look like this.' }); save(); return { message: 'Test alert sent' }; }
     open(); // pick up changes made on the other page
+    if (name === 'quickPlan') { const r = quick(s, me(), now(), body); save(); return r; }
     const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f) });
     save(); return r;
   },

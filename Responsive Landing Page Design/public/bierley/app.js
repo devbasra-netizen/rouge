@@ -1,6 +1,6 @@
-import { api } from './api.js?v=a9ee23bf4a';
-import { BRAND } from './brand.js?v=a9ee23bf4a';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a9ee23bf4a';
+import { api } from './api.js?v=0574d474ef';
+import { BRAND } from './brand.js?v=0574d474ef';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0574d474ef';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -16,13 +16,13 @@ const gbp = p => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString(
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const ICON = {
   today: 'M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 3v4M16 3v4M9 15l2 2 4-4',
-  rota: 'M4 6h10M4 12h16M10 18h10', requests: 'M4 5h16v11H9l-5 4z', board: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M8.500 13l2 2 4-4M8.500 18h7', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', money: 'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 12h.01M18 12h.01', hours: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', more: 'M4 7h16M4 12h16M4 17h16',
+  rota: 'M4 6h10M4 12h16M10 18h10', requests: 'M4 5h16v11H9l-5 4z', board: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M8.500 13l2 2 4-4M8.500 18h7', ask: 'M4 5h16v11H9l-5 4zM8 9h8M8 12.500h5', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', money: 'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 12h.01M18 12h.01', hours: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', more: 'M4 7h16M4 12h16M4 17h16',
 };
 const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const chev = h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
 /* ---------- state ---------- */
-let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null;
+let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null, pending = null, typed = '';
 const own = () => S.me.role === 'owner';
 const who = id => S.staff.find(u => u.id === id)?.name ?? 'Former staff';
 const active = () => S.staff.filter(u => u.active);
@@ -59,7 +59,7 @@ async function act(name, body, quiet) {
 /* ---------- frame ---------- */
 const board = (name, logo) => h`<span>${logo ? h`<img src="${logo}" alt="${name}">` : name}</span>`;
 const sign = () => h`<div class="sign">${board(BRAND.shop, BRAND.shopLogo)}${board(BRAND.postOffice, BRAND.postOfficeLogo)}</div>`;
-const TABS = () => own() ? [['today', 'Today'], ['rota', 'Rota'], ['board', 'Jobs'], ['hours', 'Wages'], ['money', 'Money'], ['more', 'More']] : [['today', 'Today'], ['rota', 'Rota'], ['requests', 'Time off'], ['hours', 'Hours'], ['more', 'More']];
+const TABS = () => own() ? [['today', 'Today'], ['ask', 'Ask'], ['rota', 'Rota'], ['board', 'Jobs'], ['hours', 'Wages'], ['money', 'Money'], ['more', 'More']] : [['today', 'Today'], ['rota', 'Rota'], ['requests', 'Time off'], ['hours', 'Hours'], ['more', 'More']];
 const demoBar = () => api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button><a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a></span></div>`;
 function render() {
   if (S.me.must_change) return firstPassword();
@@ -67,8 +67,8 @@ function render() {
   const live = !own() && openShift();
   document.body.className = live ? 'on-shift ' + live.area : '';
   if (live) { const y = scrollY; $('#app').innerHTML = shiftScreen(live); return scrollTo(0, y); }
-  if (!own() && tab === 'board') tab = 'today';
-  const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, board: boardPage, requests, money, hours: own() ? ownerHours : myHours, more };
+  if (!own() && ['board', 'ask'].includes(tab)) tab = 'today';
+  const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, ask: askPage, board: boardPage, requests, money, hours: own() ? ownerHours : myHours, more };
   const y = scrollY;
   $('#app').innerHTML = h`${demoBar()}
     ${sign()}
@@ -130,9 +130,54 @@ function shiftsPanel(d) {
   if (!l.length) return '';
   return h`<section class="panel"><h2>${today ? 'Shifts today' : 'Shifts'}</h2>${l.map(s => {
     const jobs = jobsOn(d).filter(j => forShift(j, s)), left = jobs.filter(j => !tickOf(j, d)), late = s.started ? mins(s.started) - mins(s.start) : 0, over = d < S.now.date || (today && S.now.time >= s.end);
-    const [cls, label] = s.ended ? ['', `Finished ${t12(s.ended)}`] : s.started ? (over ? ['wait', 'Not signed out'] : ['ok', 'On shift']) : over ? ['bad', 'Never started'] : today && nowMin() > mins(s.start) + 5 ? ['bad', 'Not started'] : [null];
+    const boss = S.staff.find(u => u.id === s.user_id)?.role === 'owner', [cls, label] = boss ? [null] : s.ended ? ['', `Finished ${t12(s.ended)}`] : s.started ? (over ? ['wait', 'Not signed out'] : ['ok', 'On shift']) : over ? ['bad', 'Never started'] : today && nowMin() > mins(s.start) + 5 ? ['bad', 'Not started'] : [null];
     return h`<div class="onshift"><div class="row"><div><strong>${who(s.user_id)}</strong> <span class="tag ${s.area}">${AREAS[s.area]}</span><br><span class="small soft">${t12(s.start)} to ${t12(s.end)}${s.started ? `. Started ${t12(s.started)}${late > 5 ? `, ${late < 60 ? plural(late, 'minute') : hrs(late)} late` : ''}` : ''}</span></div>${label ? h`<span class="tag ${cls}">${label}</span>` : ''}</div>
       ${jobs.length ? h`${segments(jobs, d)}<p class="small">${jobs.length - left.length} of ${plural(jobs.length, 'job')} done${left.length && (s.ended || over) ? h`. <span class="bad">Not done: ${left.map(j => j.title).join(', ')}</span>` : ''}</p>` : ''}${s.end_note ? h`<p class="said">${s.end_note}</p>` : ''}</div>`; })}</section>`;
+}
+
+/* ---------- the owner's assistant ---------- */
+// Turns the assistant's plain text into paragraphs, lists and bold. Everything is escaped first.
+function rich(text) {
+  const bold = l => new Raw(esc(l).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')), out = [];
+  for (const l of text.split('\n')) {
+    const li = /^\s*(?:[-•*]|\d+[.)])\s+(.*)/.exec(l);
+    if (li) { if (!Array.isArray(out.at(-1))) out.push([]); out.at(-1).push(bold(li[1])); } else if (l.trim()) out.push(bold(l));
+  }
+  return h`${out.map(x => Array.isArray(x) ? h`<ul>${x.map(i => h`<li>${i}</li>`)}</ul>` : h`<p>${x}</p>`)}`;
+}
+function planCard(p) {
+  if (p.status === 'dismissed') return h`<p class="small soft planned">You left this one.</p>`;
+  if (p.status === 'done') return h`<div class="plan done"><p><strong>${p.result}</strong></p><details><summary>See what was approved</summary><ul>${p.items.filter(i => i.kept).map(i => h`<li>${i.text}</li>`)}</ul></details></div>`;
+  return h`<form class="plan" data-form-act="applyPlan" data-id="${p.id}"><h3>Ready for your OK</h3><p class="small soft">Nothing changes until you press the button. Untick anything you don’t want.</p>
+    ${p.items.map((x, i) => h`<label class="tick"><input type="checkbox" name="k${i}" checked><span>${x.text}${x.more ? h`<span class="letter">${x.more}</span>` : ''}</span></label>`)}
+    <p class="err" role="alert"></p><div class="acts"><button class="btn">${p.items.length === 1 ? 'Do this' : `Do all ${p.items.length}`}</button><button type="button" class="btn line" data-act="dismissPlan" data-id="${p.id}">Not now</button></div></form>`;
+}
+function askPage() {
+  const a = S.ai, p = a.profile, hour = +S.now.time.slice(0, 2), plan = id => a.plans.find(x => x.id === id);
+  const say = (m, extra) => h`<div class="msg ${m.role}">${m.role === 'user' ? h`<p>${m.text}</p>` : rich(m.text)}${extra}</div>`;
+  const todo = [['holiday', 'I’m going away'], ['sick', 'Someone’s off sick'], ['brief', 'What needs my attention?'], ['week', 'How is this week going?']];
+  const more = ['Plan next week’s rota and share the hours out fairly', 'Write a friendly notice about keeping phones away on shift', 'What are we spending the most on this month?'];
+  return h`<div class="top"><h1>Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${p.call_me ? `, ${p.call_me}` : ''}</h1></div>
+  <div class="askcols"><div>
+    ${a.brief.length ? h`<details class="panel brief" ${a.chat.length || pending ? '' : 'open'}><summary><h2>Right now</h2><span class="tag bad">${a.brief.length}</span></summary>${a.brief.slice(0, 6).map(x => h`<button data-tab="${x.tab}"><span>${x.text}</span>${chev}</button>`)}</details>` : h`<section class="panel"><p>Nothing needs you right now.</p></section>`}
+    <div class="chat">${a.chat.map(m => say(m, m.plan_id && plan(m.plan_id) ? planCard(plan(m.plan_id)) : ''))}
+      ${pending ? h`${say({ role: 'user', text: pending.q })}<div class="msg assistant working" role="status">${pending.step}<i></i></div>` : ''}<div id="chatend"></div></div>
+    <div class="asks">${todo.map(([k, l]) => h`<button ${['holiday', 'sick'].includes(k) ? h`data-form="${k}"` : h`data-act="quick" data-kind="${k}"`}>${l}</button>`)}${a.on ? more.map(l => h`<button data-act="say">${l}</button>`) : ''}</div>
+    ${a.on ? h`<form class="composer" data-form-act="ask"><textarea name="text" rows="2" maxlength="2000" aria-label="Ask or tell me anything about the shop" placeholder="Ask or tell me anything about the shop" required ${pending ? 'disabled' : ''}>${typed}</textarea><button class="btn" ${pending ? 'disabled' : ''}>Send</button><p class="err" role="alert"></p></form>`
+      : api.demo ? h`<form class="panel" data-form-act="setKey"><h2>Switch on the AI</h2><p style="margin-bottom:12px">The buttons above work without it. To type your own questions, add your Claude API key. It stays in this tab, goes only to Anthropic, and is forgotten when you close the tab.</p><label>Claude API key<input name="key" type="password" autocomplete="off" spellcheck="false" required placeholder="sk-ant-"></label><p class="err" role="alert"></p><button class="btn">Switch on</button></form>`
+      : h`<section class="panel"><h2>The AI isn’t switched on yet</h2><p>The buttons above still work. Typing your own questions needs an API key adding on the server.</p></section>`}
+    ${a.chat.length ? h`<div class="acts" style="margin:12px 0"><button class="link" data-act="clearChat" data-sure="Tap again to clear">Clear chat</button>${api.demo && a.on ? h`<button class="link" data-act="forgetKey" style="margin-left:14px">Remove my key</button>` : ''}</div>` : ''}
+  </div>
+  <form class="panel" data-form-act="saveProfile"><h2>What I know about you</h2>${field('What should I call you?', 'call_me', 'text', p.call_me, h`maxlength="30"`)}${pick('Who’s in charge when you’re away?', 'in_charge', [['', 'Nobody set'], ...active().filter(u => u.role !== 'owner').map(u => [u.id, u.name])], p.in_charge)}<label>Things to remember<span class="hint">One on each line. I use these every time you ask me something.</span><textarea name="notes" rows="6" maxlength="3000">${p.notes}</textarea></label>${pick('How should I answer?', 'length', [['short', 'Short and to the point'], ['detail', 'With the reasons']], p.length)}<p class="err" role="alert"></p><button class="btn line">Save</button>
+    <p class="small soft" style="margin-top:14px">I can see the rota, jobs, takings and invoices. I can’t see phone numbers, passwords or the Post Office’s system, and I can’t pay anyone.</p></form></div>`;
+}
+const showEnd = () => $('#chatend')?.scrollIntoView({ block: 'center' });
+async function sendAsk(q) {
+  if (pending) return;
+  pending = { q, step: 'Thinking' }; typed = ''; render(); showEnd();
+  try { await api.ask(q, step => { if (!pending) return; pending.step = step; const w = $('.working'); if (w) w.firstChild.data = step; }); }
+  catch (e) { typed = q; pending = null; await load(); const er = $('.composer .err'); if (er) er.textContent = e.message; else toast(e.message); return; }
+  pending = null; await load(); showEnd();
 }
 
 /* ---------- on shift: the whole screen becomes the job list ---------- */
@@ -399,6 +444,13 @@ const FORMS = {
     sheet(u.id ? u.name : 'Add staff member', h`<div class="two">${field('Name', 'name', 'text', u.name, REQ)}${field('Username', 'username', 'text', u.username, h`required autocapitalize="none" autocomplete="off"`)}${field('Hourly rate (£)', 'rate', 'number', pounds(u.rate_pence), MONEY)}${field('Holiday days a year', 'holiday_days', 'number', u.holiday_days, h`min="0" max="60" step="0.5"`)}</div>${field('Phone number', 'phone', 'tel', u.phone)}<label class="tick"><input type="checkbox" name="po_trained" ${u.po_trained ? 'checked' : ''}>Can work the Post Office counter</label>${pick('Access', 'role', [['staff', 'Staff'], ['owner', 'Owner, can change everything']], u.role || 'staff')}${u.id && u.id !== S.me.id ? h`<label class="tick"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}>Can sign in</label>` : ''}`, 'saveStaff', u.id, u.id ? 'Save details' : 'Add and create login', u.id && u.id !== S.me.id && u.active ? h`<button type="button" class="btn line" data-act="resetPassword" data-id="${u.id}" data-sure="Tap again to reset">Reset password</button>` : '');
   },
   notice({ id }) { const n = S.notices.find(x => x.id === +id) || {}; sheet(n.id ? 'Edit notice' : 'Post a notice', h`${field('Title', 'title', 'text', n.title, h`required maxlength="80"`)}<label>Message<textarea name="body" rows="5" maxlength="1000" required>${n.body}</textarea></label>`, 'saveNotice', n.id, 'Post notice', delBtn('deleteNotice', n.id)); },
+  holiday() {
+    const d = addDays(S.now.date, 14);
+    sheet('Plan my time away', h`<div class="two">${field('First day away', 'from', 'date', d, h`required min="${S.now.date}"`)}${field('Last day away', 'to', 'date', addDays(d, 6), h`required min="${S.now.date}"`)}</div>${pick('Who’s in charge?', 'who', [['', 'Nobody in particular'], ...active().filter(u => u.role !== 'owner').map(u => [u.id, u.name])], S.ai.profile.in_charge)}${S.ai.on ? h`<label>Anything else?<span class="hint">Such as where you’ll be, or jobs to keep an eye on.</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>` : ''}<p class="soft" style="margin-bottom:12px">I’ll sort cover, your jobs, the rota and a notice for staff. You approve it all before anything changes.</p>`, 'holiday', null, 'Make a plan');
+  },
+  sick() {
+    sheet('Someone’s off sick', h`${pick('Who?', 'who', active().filter(u => u.role !== 'owner').map(u => [u.id, u.name]))}<div class="two">${field('First day', 'from', 'date', S.now.date, REQ)}${field('Last day', 'to', 'date', S.now.date, REQ)}</div>`, 'sick', null, 'Find cover');
+  },
   finish({ id }) {
     const s = shiftOf(+id), left = jobsOn(s.date).filter(j => forShift(j, s) && !tickOf(j, s.date));
     sheet(left.length ? `${plural(left.length, 'job')} not done` : 'Finish your shift?', left.length ? h`<ul style="margin-bottom:14px">${left.map(j => h`<li class="row"><div><strong>${j.title}</strong>${j.due ? h`<br><span class="small soft">By ${t12(j.due)}</span>` : ''}</div></li>`)}</ul><label>Why not?<span class="hint">The owner will see this.</span><textarea name="end_note" rows="2" maxlength="200" required></textarea></label>` : h`<p style="margin-bottom:14px">All your jobs are done.</p>`, 'endShift', s.id, 'Finish shift');
@@ -511,6 +563,9 @@ async function dropDevice() {
   await api.post('removeDevice', { endpoint: sub.endpoint }); await sub.unsubscribe();
 }
 const ACTIONS = {
+  async quick(d) { await api.post('quickPlan', { kind: d.kind }); await load(); showEnd(); },
+  say(d, b) { typed = b.textContent; render(); const t = $('.composer textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); },
+  async forgetKey() { api.setKey(null); await load(); toast('Key removed'); },
   async alertsOn() {
     if (await Notification.requestPermission() !== 'granted') { device = await checkDevice(); return render(); }
     await navigator.serviceWorker.register('/sw.js');
@@ -552,7 +607,7 @@ document.addEventListener('click', async e => {
   if (d.sure && !d.armed) { d.armed = 1; b.textContent = d.sure; b.classList.add('red'); b.classList.remove('line'); return; }
   b.disabled = true;
   try {
-    if (ACTIONS[d.act]) await ACTIONS[d.act](d);
+    if (ACTIONS[d.act]) await ACTIONS[d.act](d, b);
     else await act(d.act, { id: d.id ? +d.id : undefined, shift_id: d.shift ? +d.shift : undefined, ok: !!d.ok, on: !!d.on, date: d.date }, d.act === 'tickJob');
   } catch (x) { const er = $('#sheet[open] .err'); er ? er.textContent = x.message : toast(x.message); if (x.status === 401) load(); }
   b.disabled = false;
@@ -565,6 +620,14 @@ document.addEventListener('submit', async e => {
   for (const c of f.querySelectorAll('input[type=checkbox]')) b[c.name] = c.checked;
   err.textContent = ''; btn.disabled = true;
   try {
+    if (name === 'ask') { sendAsk(b.text); return; }
+    if (name === 'setKey') { api.setKey(b.key.trim()); await load(); toast('The AI is on'); $('.composer textarea')?.focus(); return; }
+    if (name === 'holiday' || name === 'sick') {
+      const nice = d => fmt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), person = b.who ? who(+b.who) : '';
+      if (S.ai.on && name === 'holiday') { closeSheet(); sendAsk(`I’m going away from ${nice(b.from)} to ${nice(b.to)}.${person ? ` ${person} is in charge.` : ''}${b.note ? ` ${b.note}` : ''} Plan everything for me.`); return; }
+      await api.post('quickPlan', { ...b, kind: name }); closeSheet(); await load(); showEnd(); return;
+    }
+    if (name === 'applyPlan') { b.keep = Object.keys(b).filter(k => /^k\d+$/.test(k) && b[k]).map(k => +k.slice(1)); await act(name, b); showEnd(); return; }
     if (name === 'findInvoices') { query = b.q; found = (await api.post(name, b)).extra; render(); btn.disabled = false; return; }
     if (name === 'saveInvoice' && scan) Object.assign(b, { file: scan.file, text: scan.text });
     if (name === 'endShift') { const x = await api.post(name, b); closeSheet(); tab = 'today'; await shutter(load); toast(x.message); return; }
@@ -578,9 +641,12 @@ document.addEventListener('submit', async e => {
   } catch (x) { err.textContent = x.message; }
   btn.disabled = false;
 });
-document.addEventListener('input', e => { if (e.target.closest('#sheet')) { tillSum(); free(); rostered(); } });
+document.addEventListener('input', e => {
+  if (e.target.closest('.composer')) typed = e.target.value;
+  const plan = e.target.closest('.plan'); if (plan) { const n = plan.querySelectorAll('input:checked').length, b = plan.querySelector('.btn'); b.textContent = n === 1 ? 'Do this one' : `Do these ${n}`; b.disabled = !n; }
+  if (e.target.closest('#sheet')) { tillSum(); free(); rostered(); } });
 // Pick up other people's changes, but never while someone is part way through a form.
-const refresh = () => { if (!document.hidden && S && !$('#sheet').open && !document.activeElement?.matches('input,select,textarea')) load(); };
+const refresh = () => { if (!document.hidden && S && !pending && tab !== 'ask' && !$('#sheet').open && !document.activeElement?.matches('input,select,textarea')) load(); };
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 30_000);
 // Tapping an alert opens the Jobs tab.
@@ -588,3 +654,6 @@ const openJobs = () => { tab = 'board'; page = boardDay = null; if (S) render();
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'jobs' && S && own()) openJobs(); });
 if (location.hash === '#jobs') { tab = 'board'; history.replaceState(null, '', location.pathname); }
 load();
+
+// Enter sends a message. Shift and Enter starts a new line.
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.closest('.composer') && matchMedia('(min-width:800px)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });

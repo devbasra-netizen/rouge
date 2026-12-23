@@ -37,7 +37,8 @@ export function gaps(shifts, open) {
 }
 
 // Whether a job on the notice board is for a given day. Jobs are once, daily or weekly.
-export const jobOn = (j, d) => d >= (j.date || '') && (!j.until || d <= j.until)
+const handedOver = (j, d) => j.skip && JSON.parse(j.skip).some(([a, b]) => d >= a && d <= b);
+export const jobOn = (j, d) => d >= (j.date || '') && (!j.until || d <= j.until) && !handedOver(j, d)
   && (j.repeat === 'once' ? d === j.date : j.repeat === 'weekly' ? dow(d) === dow(j.date) : true);
 
 // The jobs for a day. Repeating jobs take a day off when that counter is closed.

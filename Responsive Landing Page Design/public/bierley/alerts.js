@@ -1,6 +1,6 @@
 // Works out what the owner should be alerted about. Each thing is only ever alerted once.
-import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=a9ee23bf4a';
-import { DEFAULT_HOURS } from './schema.js?v=a9ee23bf4a';
+import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=0574d474ef';
+import { DEFAULT_HOURS } from './schema.js?v=0574d474ef';
 
 export const DEFAULT_ALERTS = { missed: true, grace: 15, late: true, late_min: 15, left: true };
 const read = (s, key, other) => JSON.parse(s.get('settings', { key })?.value || 'null') ?? other;
@@ -16,6 +16,7 @@ export function checkAlerts(s, now) {
     fresh.push({ title, body });
   };
   const shifts = s.get('published', { week: mondayOf(d) }) ? s.all('shifts', { date: d }).filter(x => x.user_id && !x.absent) : [];
+  const staff = shifts.filter(x => s.get('users', { id: x.user_id })?.role !== 'owner'); // the owner doesn't sign in to shifts
   const jobs = jobsOnDay(s, d), done = new Set(s.all('ticks', { date: d }).map(t => t.job_id));
 
   if (set.missed) for (const j of jobs) {
@@ -23,10 +24,10 @@ export function checkAlerts(s, now) {
     const on = shifts.filter(x => forShift(j, x)).map(x => name(x.user_id));
     add(`job:${j.id}:${d}:${j.due}`, `Not done: ${j.title}`, `It was due by ${clock(j.due)}. ${j.user_id ? `${name(j.user_id)} was down to do it.` : on.length ? `${on.join(' and ')} ${on.length > 1 ? 'were' : 'was'} on.` : 'Nobody was on the rota then.'}`);
   }
-  if (set.late) for (const x of shifts) {
+  if (set.late) for (const x of staff) {
     if (!x.started && at >= mins(x.start) + set.late_min && at < mins(x.end)) add(`late:${x.id}:${x.user_id}:${d}:${x.start}`, `${name(x.user_id)} hasn’t started`, `Their shift was due to start at ${clock(x.start)}.`);
   }
-  if (set.left) for (const x of shifts) {
+  if (set.left) for (const x of staff) {
     if (!x.ended || x.ended > now.time) continue;
     const left = jobs.filter(j => forShift(j, x) && !done.has(j.id));
     if (left.length) add(`left:${x.id}:${x.ended}`, `${name(x.user_id)} finished with ${left.length} job${left.length > 1 ? 's' : ''} left`, `${left.map(j => j.title).join(', ')}.${x.end_note ? ` They said: ${x.end_note}` : ''}`);

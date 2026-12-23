@@ -1,7 +1,7 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, dow, forShift, isDate, isTime, jobOn, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js?v=a9ee23bf4a';
-import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=a9ee23bf4a';
-import { DEFAULT_HOURS } from './schema.js?v=a9ee23bf4a';
+import { AREAS, addDays, dow, forShift, isDate, isTime, jobOn, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js?v=0574d474ef';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=0574d474ef';
+import { DEFAULT_HOURS } from './schema.js?v=0574d474ef';
 
 export class Refused extends Error {}
 const no = msg => { throw new Refused(msg); };
@@ -20,8 +20,9 @@ const span = b => {
   need(Number.isInteger(brk) && brk >= 0 && brk < mins(b.end) - mins(b.start), 'The break must be shorter than the shift.');
   return { date: b.date, start: b.start, end: b.end, break_min: brk };
 };
-const hoursOf = s => JSON.parse(s.get('settings', { key: 'hours' })?.value || 'null') || DEFAULT_HOURS;
-const specialOf = s => JSON.parse(s.get('settings', { key: 'special' })?.value || '[]');
+export const hoursOf = s => JSON.parse(s.get('settings', { key: 'hours' })?.value || 'null') || DEFAULT_HOURS;
+export const specialOf = s => JSON.parse(s.get('settings', { key: 'special' })?.value || '[]');
+export const profileOf = s => ({ call_me: '', in_charge: null, notes: '', length: 'short', ...JSON.parse(s.get('settings', { key: 'ai_profile' })?.value || '{}') });
 const leaveStart = s => +(s.get('settings', { key: 'leave_start' })?.value || 1);
 const setting = (s, key, value) => { const r = s.get('settings', { key }); r ? s.update('settings', r.id, { value }) : s.insert('settings', { key, value }); };
 const pence = (v, label) => {
@@ -35,7 +36,7 @@ const nameOf = (s, id) => s.get('users', { id })?.name ?? 'Someone';
 const JOB_DAYS = 35; // how far back the notice board goes
 const brief = ({ text, ...r }) => r;
 
-export function state(s, me, now, week) {
+export function state(s, me, now, week, ai = null) {
   const own = me.role === 'owner';
   week = mondayOf(isDate(week) ? week : now.date);
   const lo = addDays(week < now.date ? week : mondayOf(now.date), -7);
@@ -64,6 +65,7 @@ export function state(s, me, now, week) {
     alerts: own ? alertSettings(s) : null,
     alertLog: own ? s.all('alerts').slice(-30).reverse().map(({ key, ...a }) => a) : [],
     push: own ? { key: JSON.parse(s.get('settings', { key: 'push_keys' })?.value || '{}').publicKey, devices: s.all('devices', { user_id: me.id }).map(d => ({ id: d.id, label: d.label, date: d.date, tail: d.endpoint.slice(-24) })) } : null,
+    ai: own ? ai : null,
     audit: own ? s.all('audit').slice(-60).reverse() : [],
   };
 }
@@ -225,7 +227,9 @@ const OWNER = {
     if (b.ok) for (const x of s.all('shifts', { user_id: t.user_id })) if (x.date >= t.from_date && x.date <= t.to_date) {
       dropSwaps(s, x.id);
       // A day that has gone can't be covered now, so it is marked as not worked instead.
-      if (x.date < now.date) { unsign(s, x); s.update('shifts', x.id, { absent: 1 }); } else { s.update('shifts', x.id, { user_id: null, ...FRESH }); freed++; }
+      const begun = x.date === now.date && x.start <= now.time;
+      if (begun && x.started) continue; // they came in, so the owner corrects the finish time
+      if (x.date < now.date || begun) { unsign(s, x); s.update('shifts', x.id, { absent: 1 }); } else { s.update('shifts', x.id, { user_id: null, ...FRESH }); freed++; }
     }
     return [(b.ok ? 'Time off approved' : 'Time off declined') + (freed ? `. ${freed} shift${freed > 1 ? 's' : ''} now need cover` : ''), `${b.ok ? 'Approved' : 'Declined'} time off for ${nameOf(s, t.user_id)}, ${t.from_date} to ${t.to_date}`];
   },
@@ -376,7 +380,7 @@ const OWNER = {
     // A new job can't start already overdue.
     if (!old && date === now.date && b.due <= now.time) { need(repeats, 'That time has already passed today.'); date = addDays(date, step); }
     const j = {
-      title: text(b.title, 100, 'the job'), details: optional(b.details, 500), date, due: b.due, repeat: b.repeat, until: null, alert: b.alert === false ? 0 : 1,
+      title: text(b.title, 100, 'the job'), details: optional(b.details, 500), date, due: b.due, repeat: b.repeat, until: null, alert: b.alert === false ? 0 : 1, skip: old?.skip ?? null,
       user_id: person?.id ?? null, area: person ? s.get('shifts', { user_id: person.id, date })?.area ?? 'shop' : b.who,
     };
     if (old && old.repeat !== 'once' && (old.date || '') < date) {
@@ -387,6 +391,67 @@ const OWNER = {
     } else if (old) s.update('jobs', old.id, j);
     else s.insert('jobs', j);
     return ['Job saved', `${old ? 'Changed' : 'Added'} job: ${j.title}, by ${j.due}, for ${person ? person.name : `anyone (${AREAS[j.area]})`}, ${b.repeat} from ${date}`];
+  },
+  // Give a job to someone else for a while. It goes back to normal afterwards.
+  handOverJob(s, me, b, { now }) {
+    const j = s.get('jobs', { id: b.id }) || no('That job has been deleted.');
+    const person = /^\d+$/.test(b.who ?? '') ? s.get('users', { id: Number(b.who) }) : null;
+    need(person?.active || AREAS[b.who], 'Choose who does it.');
+    need(isDate(b.from) && isDate(b.to) && b.to >= b.from && b.to <= addDays(b.from, 60) && b.to >= now.date, 'Check the dates.');
+    let first = b.from < now.date ? now.date : b.from; const from = first;
+    while (first <= b.to && !jobOn(j, first)) first = addDays(first, 1);
+    need(first <= b.to, 'That job isn’t due between those dates.');
+    const { id, ...copy } = j, who = { user_id: person?.id ?? null, area: person ? j.area : b.who };
+    if (j.repeat === 'once') s.update('jobs', id, who);
+    else {
+      s.insert('jobs', { ...copy, ...who, date: first, until: j.until && j.until < b.to ? j.until : b.to, skip: null });
+      s.update('jobs', id, { skip: JSON.stringify([...JSON.parse(j.skip || '[]'), [from, b.to]]) });
+    }
+    return ['Job handed over', `Gave ${j.title} to ${person ? person.name : `anyone (${AREAS[b.who]})`}, ${from} to ${b.to}`];
+  },
+  // Put someone on an open shift, found by its day, counter and start time.
+  coverShift(s, me, b) {
+    const x = s.all('shifts', { date: b.date, area: b.area, start: b.start }).find(x => !x.user_id) || no('That shift is no longer open.');
+    checkPerson(s, b.user_id, x, x.id); dropSwaps(s, x.id);
+    s.update('shifts', x.id, { user_id: b.user_id, ...FRESH });
+    return ['Shift covered', `Put ${nameOf(s, b.user_id)} on ${AREAS[x.area]}, ${x.date} ${x.start} to ${x.end}`];
+  },
+  saveProfile(s, me, b) {
+    const lead = b.in_charge ? s.get('users', { id: Number(b.in_charge) }) : null;
+    setting(s, 'ai_profile', JSON.stringify({ call_me: optional(b.call_me, 30), in_charge: lead?.active ? lead.id : null, notes: optional(b.notes, 3000), length: b.length === 'detail' ? 'detail' : 'short' }));
+    return ['Saved', null];
+  },
+  remember(s, me, b) {
+    const p = profileOf(s), fact = text(b.text, 200, 'something to remember').replace(/\s+/g, ' ');
+    need(p.notes.length + fact.length < 3000, 'There is no room left. Clear out some old notes first.');
+    setting(s, 'ai_profile', JSON.stringify({ ...p, notes: [p.notes, fact].filter(Boolean).join('\n') }));
+    return ['Remembered', null];
+  },
+  // Carry out the parts of a plan that the owner has ticked. Each one is checked again as it is done.
+  applyPlan(s, me, b, ctx) {
+    const p = s.get('ai_plans', { id: b.id });
+    need(p?.user_id === me.id && p.status === 'open', 'That plan has already been dealt with.');
+    const items = JSON.parse(p.items), keep = new Set(Array.isArray(b.keep) ? b.keep.map(Number) : []), failed = [];
+    need(items.some((x, i) => keep.has(i)), 'Tick at least one change.');
+    let done = 0;
+    items.forEach((x, i) => {
+      if (!keep.has(i)) return;
+      try { need(PLAN_ACTIONS.includes(x.action), 'That can’t be done from here.'); run(s, me, x.action, structuredClone(x.body), ctx); done++; }
+      catch (e) { if (!(e instanceof Refused)) throw e; failed.push(`${x.text}. ${e.message}`); }
+    });
+    const result = `${done} change${done === 1 ? '' : 's'} made.${failed.length ? ` Not done: ${failed.join(' ')}` : ''}`;
+    s.update('ai_plans', p.id, { status: 'done', result, items: JSON.stringify(items.map((x, i) => ({ ...x, kept: keep.has(i) }))) });
+    return [result, `Approved ${done} change${done === 1 ? '' : 's'} from the assistant`];
+  },
+  dismissPlan(s, me, b) {
+    const p = s.get('ai_plans', { id: b.id });
+    need(p?.user_id === me.id && p.status === 'open', 'That plan has already been dealt with.');
+    s.update('ai_plans', p.id, { status: 'dismissed' });
+    return ['Nothing was changed', null];
+  },
+  clearChat(s, me) {
+    s.all('ai_chat', { user_id: me.id }).forEach(r => s.remove('ai_chat', r.id)); s.all('ai_plans', { user_id: me.id }).forEach(r => s.remove('ai_plans', r.id));
+    return ['Chat cleared', null];
   },
   deleteJob(s, me, b, { now }) {
     const j = s.get('jobs', { id: b.id }) || no('That job has already been deleted.');
@@ -449,6 +514,8 @@ const OWNER = {
   },
 };
 
+// The only changes an assistant plan can hold. Logins, pay rates and alerts are left out on purpose.
+export const PLAN_ACTIONS = ['saveShift', 'deleteShift', 'coverShift', 'copyWeek', 'publishWeek', 'addTimeOff', 'decideTimeOff', 'decideSwap', 'saveJob', 'handOverJob', 'deleteJob', 'saveNotice', 'payInvoice', 'saveSpecial', 'remember'];
 const ON_SHIFT = ['tickJob', 'startShift', 'endShift'];
 
 export function run(s, me, action, body, ctx) {
