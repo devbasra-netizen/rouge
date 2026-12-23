@@ -38,7 +38,7 @@ let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3600); }
 async function load() {
   try { S = await api.state(week); week = S.week; if (!picked || !inWeek(picked)) picked = inWeek(S.now.date) ? S.now.date : S.week; render(); announce(); }
-  catch (e) { if (e.status === 401) { S = null; week = picked = page = null; tab = 'today'; hoursView = found = scan = boardDay = null; stepped = false; query = ''; signIn(e.setup); } else if (S) toast(e.message); else $('#app').innerHTML = h`<p class="loading">${e.message}</p>`; }
+  catch (e) { if (e.status === 401) { if (S) tab = 'today'; S = null; week = picked = page = null; hoursView = found = scan = boardDay = null; stepped = false; query = ''; signIn(e.setup); } else if (S) toast(e.message); else $('#app').innerHTML = h`<p class="loading">${e.message}</p>`; }
 }
 // When a new alert comes in while the owner has the app open, show it across the top.
 function announce() {
