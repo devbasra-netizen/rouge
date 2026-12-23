@@ -35,6 +35,14 @@ export function gaps(shifts, open) {
   return out;
 }
 
+// Whether a job on the notice board is for a given day. Jobs are once, daily or weekly.
+export const jobOn = (j, d) => d >= (j.date || '') && (!j.until || d <= j.until)
+  && (j.repeat === 'once' ? d === j.date : j.repeat === 'weekly' ? dow(d) === dow(j.date) : true);
+
+// Whether a job belongs to a shift: given to that person, or for whoever is on that counter when it is due.
+export const forShift = (j, s) => jobOn(j, s.date) && (j.user_id ? j.user_id === s.user_id
+  : j.area === s.area && (!j.due || (mins(j.due) > mins(s.start) && mins(j.due) <= mins(s.end))));
+
 // Things the owner should look at. They do not stop a shift being saved.
 export function restWarnings(shifts, week) {
   const out = [], by = {}, end = addDays(week, 7);

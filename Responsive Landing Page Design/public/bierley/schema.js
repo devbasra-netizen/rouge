@@ -1,14 +1,14 @@
 // One description of the data, used by the SQLite store and the in-memory store.
 export const SCHEMA = {
   users: { name: 'TEXT', username: 'TEXT', role: 'TEXT', po_trained: 'INTEGER', phone: 'TEXT', rate_pence: 'INTEGER', holiday_days: 'REAL', active: 'INTEGER', pw: 'TEXT', must_change: 'INTEGER' },
-  shifts: { user_id: 'INTEGER', date: 'TEXT', area: 'TEXT', start: 'TEXT', end: 'TEXT', break_min: 'INTEGER', note: 'TEXT', absent: 'INTEGER' },
+  shifts: { user_id: 'INTEGER', date: 'TEXT', area: 'TEXT', start: 'TEXT', end: 'TEXT', break_min: 'INTEGER', note: 'TEXT', absent: 'INTEGER', started: 'TEXT', ended: 'TEXT', end_note: 'TEXT' },
   published: { week: 'TEXT' },
   signoffs: { user_id: 'INTEGER', week: 'TEXT', mins: 'INTEGER', rate_pence: 'INTEGER' },
   timeoff: { user_id: 'INTEGER', from_date: 'TEXT', to_date: 'TEXT', kind: 'TEXT', reason: 'TEXT', days: 'REAL', status: 'TEXT' },
   swaps: { shift_id: 'INTEGER', from_user: 'INTEGER', to_user: 'INTEGER', status: 'TEXT' },
   notices: { title: 'TEXT', body: 'TEXT', date: 'TEXT' },
-  jobs: { title: 'TEXT', area: 'TEXT' },
-  ticks: { job_id: 'INTEGER', date: 'TEXT', time: 'TEXT', user_id: 'INTEGER' },
+  jobs: { title: 'TEXT', details: 'TEXT', area: 'TEXT', user_id: 'INTEGER', date: 'TEXT', due: 'TEXT', repeat: 'TEXT', until: 'TEXT' },
+  ticks: { job_id: 'INTEGER', date: 'TEXT', time: 'TEXT', user_id: 'INTEGER', late: 'INTEGER' },
   records: { user_id: 'INTEGER', title: 'TEXT', kind: 'TEXT', done_date: 'TEXT', expiry_date: 'TEXT', note: 'TEXT' },
   takings: { date: 'TEXT', sales: 'INTEGER', lottery: 'INTEGER', scratch: 'INTEGER', paypoint: 'INTEGER', card: 'INTEGER', prizes: 'INTEGER', paid_out: 'INTEGER', float_cash: 'INTEGER', counted: 'INTEGER', note: 'TEXT' },
   invoices: { supplier: 'TEXT', number: 'TEXT', date: 'TEXT', due_date: 'TEXT', total: 'INTEGER', vat: 'INTEGER', paid: 'INTEGER', note: 'TEXT', file: 'TEXT', text: 'TEXT' },

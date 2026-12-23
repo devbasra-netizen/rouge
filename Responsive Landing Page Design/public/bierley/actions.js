@@ -1,5 +1,5 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, dow, isDate, isTime, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js';
+import { AREAS, addDays, dow, forShift, isDate, isTime, jobOn, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js';
 import { DEFAULT_HOURS } from './schema.js';
 
 export class Refused extends Error {}
@@ -31,6 +31,7 @@ const pence = (v, label) => {
 const unsign = (s, x) => x.user_id && s.all('signoffs', { user_id: x.user_id, week: mondayOf(x.date) }).forEach(r => s.remove('signoffs', r.id));
 const nameOf = (s, id) => s.get('users', { id })?.name ?? 'Someone';
 
+const JOB_DAYS = 35; // how far back the notice board goes
 const brief = ({ text, ...r }) => r;
 
 export function state(s, me, now, week) {
@@ -41,7 +42,7 @@ export function state(s, me, now, week) {
   const inRange = r => r.date >= lo && r.date < hi;
   const published = s.all('published').map(p => p.week);
   const shifts = s.all('shifts').filter(x => inRange(x) && (own || published.includes(mondayOf(x.date))))
-    .map(x => own || x.user_id === me.id ? x : { ...x, absent: 0 });
+    .map(x => own || x.user_id === me.id ? x : { ...x, absent: 0, started: null, ended: null, end_note: null });
   const visible = new Set(shifts.map(x => x.id));
   const mine = r => own || r.user_id === me.id;
   return {
@@ -56,12 +57,14 @@ export function state(s, me, now, week) {
     timeoff: s.all('timeoff').filter(r => mine(r) && r.to_date >= addDays(now.date, -800)),
     swaps: s.all('swaps').filter(w => ['open', 'taken'].includes(w.status) && visible.has(w.shift_id)),
     notices: s.all('notices').reverse().slice(0, 20),
-    jobs: s.all('jobs'),
-    ticks: s.all('ticks', { date: now.date }),
+    jobs: s.all('jobs').filter(j => (j.until || (j.repeat === 'once' ? j.date : now.date)) >= addDays(now.date, -JOB_DAYS)),
+    ticks: s.all('ticks').filter(x => x.date >= addDays(now.date, -JOB_DAYS)),
     invoices: own ? s.all('invoices').filter(r => r.date >= addDays(now.date, -400) || !r.paid).map(brief).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id) : [],
     audit: own ? s.all('audit').slice(-60).reverse() : [],
   };
 }
+
+const FRESH = { absent: 0, started: null, ended: null, end_note: null };
 
 function checkPerson(s, userId, sh, ignoreId) {
   const u = s.get('users', { id: userId });
@@ -135,11 +138,34 @@ const STAFF = {
     s.insert('swaps', { shift_id: x.id, from_user: null, to_user: me.id, status: 'taken' });
     return 'Sent to the owner to approve';
   },
+  // Starting and finishing a shift opens and closes the job list. Paid hours still come from the rota.
+  startShift(s, me, b, { now, anyTime }) {
+    const x = s.get('shifts', { id: b.id });
+    need(x && x.user_id === me.id && x.date === now.date && !x.absent && s.get('published', { week: mondayOf(x.date) }), 'That isn’t your shift today.');
+    need(!x.started || x.ended, 'You have already started this shift.');
+    need(!s.all('shifts', { user_id: me.id, date: now.date }).some(o => o.started && !o.ended), 'Finish your other shift first.');
+    need(anyTime || mins(now.time) >= mins(x.start) - 30, 'You can start up to 30 minutes early.');
+    need(anyTime || now.time < x.end, 'This shift has finished.');
+    s.update('shifts', x.id, { started: x.started || now.time, ended: null, end_note: null });
+    return x.started ? 'Back on shift' : 'Shift started';
+  },
+  endShift(s, me, b, { now }) {
+    const x = s.get('shifts', { id: b.id });
+    need(x && x.user_id === me.id && x.date === now.date && x.started && !x.ended, 'That shift isn’t open.');
+    const left = s.all('jobs').filter(j => forShift(j, x) && !s.get('ticks', { job_id: j.id, date: x.date }));
+    const note = optional(b.end_note, 200);
+    need(!left.length || note, 'Say why the jobs aren’t done.');
+    s.update('shifts', x.id, { ended: now.time, end_note: note });
+    return 'Shift finished';
+  },
   tickJob(s, me, b, { now }) {
-    need(s.get('jobs', { id: b.id }), 'That job has been removed.');
-    const t = s.get('ticks', { job_id: b.id, date: now.date });
+    const j = s.get('jobs', { id: b.id });
+    need(j && jobOn(j, now.date), 'You can only tick a job off on the day it is for.');
+    need(!j.user_id || j.user_id === me.id || me.role === 'owner', `This job is for ${nameOf(s, j.user_id)}.`);
+    need(me.role === 'owner' || s.all('shifts', { user_id: me.id, date: now.date }).some(x => x.started && !x.ended), 'Start your shift first.');
+    const t = s.get('ticks', { job_id: j.id, date: now.date });
     if (t) { need(t.user_id === me.id || me.role === 'owner', `${nameOf(s, t.user_id)} ticked this one.`); s.remove('ticks', t.id); return 'Unticked'; }
-    s.insert('ticks', { job_id: b.id, date: now.date, time: now.time, user_id: me.id });
+    s.insert('ticks', { job_id: j.id, date: now.date, time: now.time, user_id: me.id, late: j.due && now.time > j.due ? 1 : 0 });
     return 'Done';
   },
   updateMe(s, me, b) { s.update('users', me.id, { phone: optional(b.phone, 30) }); return 'Phone number saved'; },
@@ -153,7 +179,7 @@ const OWNER = {
     need(!b.id || old, 'That shift has been deleted.');
     if (sh.user_id) checkPerson(s, sh.user_id, sh, b.id);
     unsign(s, sh); if (old) unsign(s, old);
-    if (old) { s.update('shifts', old.id, { ...sh, absent: old.user_id === sh.user_id ? old.absent : 0 }); if (['user_id', 'date', 'start', 'end', 'area'].some(k => old[k] !== sh[k])) dropSwaps(s, old.id); }
+    if (old) { s.update('shifts', old.id, { ...sh, ...(old.user_id === sh.user_id && old.date === sh.date ? {} : FRESH) }); if (['user_id', 'date', 'start', 'end', 'area'].some(k => old[k] !== sh[k])) dropSwaps(s, old.id); }
     else s.insert('shifts', { ...sh, absent: 0 });
     return ['Shift saved', `${old ? 'Changed' : 'Added'} ${sh.user_id ? nameOf(s, sh.user_id) : 'an open shift'}: ${AREAS[sh.area]}, ${sh.date} ${sh.start} to ${sh.end}`];
   },
@@ -170,7 +196,7 @@ const OWNER = {
     need(from.length, 'The week before has no shifts to copy.');
     let open = 0;
     for (const x of from) {
-      const sh = { ...x, date: addDays(x.date, 7), note: '', absent: 0 };
+      const sh = { ...x, date: addDays(x.date, 7), note: '', ...FRESH };
       if (sh.user_id) try { checkPerson(s, sh.user_id, sh); } catch (e) { if (!(e instanceof Refused)) throw e; sh.user_id = null; open++; }
       delete sh.id; s.insert('shifts', sh);
     }
@@ -195,7 +221,7 @@ const OWNER = {
     if (b.ok) for (const x of s.all('shifts', { user_id: t.user_id })) if (x.date >= t.from_date && x.date <= t.to_date) {
       dropSwaps(s, x.id);
       // A day that has gone can't be covered now, so it is marked as not worked instead.
-      if (x.date < now.date) { unsign(s, x); s.update('shifts', x.id, { absent: 1 }); } else { s.update('shifts', x.id, { user_id: null }); freed++; }
+      if (x.date < now.date) { unsign(s, x); s.update('shifts', x.id, { absent: 1 }); } else { s.update('shifts', x.id, { user_id: null, ...FRESH }); freed++; }
     }
     return [(b.ok ? 'Time off approved' : 'Time off declined') + (freed ? `. ${freed} shift${freed > 1 ? 's' : ''} now need cover` : ''), `${b.ok ? 'Approved' : 'Declined'} time off for ${nameOf(s, t.user_id)}, ${t.from_date} to ${t.to_date}`];
   },
@@ -310,6 +336,7 @@ const OWNER = {
     s.update('users', old.id, u);
     if (!u.active) {
       ctx.revoke(old.id);
+      s.all('jobs', { user_id: old.id }).filter(j => !j.until && (j.repeat !== 'once' || j.date >= ctx.now.date)).forEach(j => s.update('jobs', j.id, { user_id: null }));
       s.all('shifts', { user_id: old.id }).filter(x => x.date > ctx.now.date).forEach(x => { dropSwaps(s, x.id); s.update('shifts', x.id, { user_id: null }); });
       s.all('swaps', { to_user: old.id, status: 'taken' }).forEach(w => s.update('swaps', w.id, w.from_user ? { status: 'open', to_user: null } : { status: 'cancelled' }));
       s.all('timeoff', { user_id: old.id, status: 'pending' }).forEach(t => s.update('timeoff', t.id, { status: 'cancelled' }));
@@ -329,13 +356,44 @@ const OWNER = {
     return ['Notice posted', `Posted notice: ${n.title}`];
   },
   deleteNotice(s, me, b) { s.remove('notices', b.id); return ['Notice deleted', 'Deleted a notice']; },
-  saveJob(s, me, b) {
-    need(AREAS[b.area], 'Choose the shop or the Post Office.');
-    const j = { title: text(b.title, 100, 'the job'), area: b.area };
-    b.id ? s.update('jobs', b.id, j) : s.insert('jobs', j);
-    return ['Job saved', `Saved daily job: ${j.title}`];
+  saveJob(s, me, b, { now }) {
+    const person = /^\d+$/.test(b.who ?? '') ? s.get('users', { id: Number(b.who) }) : null;
+    need(person?.active || AREAS[b.who], 'Choose who does it.');
+    need(isDate(b.date), 'Choose the day.');
+    need(isTime(b.due), 'Enter the time it must be done by.');
+    need(['once', 'daily', 'weekly'].includes(b.repeat), 'Choose how often.');
+    const old = b.id ? s.get('jobs', { id: b.id }) : null;
+    need(!b.id || old, 'That job has been deleted.');
+    const repeats = b.repeat !== 'once', step = b.repeat === 'weekly' ? 7 : 1;
+    let date = b.date;
+    need(repeats || date >= now.date, 'Choose today or a later day.');
+    while (date < now.date) date = addDays(date, step);
+    // A new job can't start already overdue.
+    if (!old && date === now.date && b.due <= now.time) { need(repeats, 'That time has already passed today.'); date = addDays(date, step); }
+    const j = {
+      title: text(b.title, 100, 'the job'), details: optional(b.details, 500), date, due: b.due, repeat: b.repeat, until: null,
+      user_id: person?.id ?? null, area: person ? s.get('shifts', { user_id: person.id, date })?.area ?? 'shop' : b.who,
+    };
+    if (old && old.repeat !== 'once' && (old.date || '') < date) {
+      // Changing a repeating job starts a new version, so what was done before stays as it was.
+      s.update('jobs', old.id, { until: addDays(date, -1) });
+      const id = s.insert('jobs', j);
+      s.all('ticks', { job_id: old.id }).filter(x => x.date >= date).forEach(x => s.update('ticks', x.id, { job_id: id }));
+    } else if (old) s.update('jobs', old.id, j);
+    else s.insert('jobs', j);
+    return ['Job saved', `${old ? 'Changed' : 'Added'} job: ${j.title}, by ${j.due}, for ${person ? person.name : `anyone (${AREAS[j.area]})`}, ${b.repeat} from ${date}`];
   },
-  deleteJob(s, me, b) { s.remove('jobs', b.id); s.all('ticks', { job_id: b.id }).forEach(t => s.remove('ticks', t.id)); return ['Job deleted', 'Deleted a daily job']; },
+  deleteJob(s, me, b, { now }) {
+    const j = s.get('jobs', { id: b.id }) || no('That job has already been deleted.');
+    const from = isDate(b.date) && b.date > now.date ? b.date : now.date;
+    if (j.repeat !== 'once' && (j.date || '') < from) {
+      s.update('jobs', j.id, { until: addDays(from, -1) });
+      s.all('ticks', { job_id: j.id }).filter(x => x.date >= from).forEach(x => s.remove('ticks', x.id));
+      return ['Job stopped', `Stopped job: ${j.title}, from ${from}`];
+    }
+    s.remove('jobs', j.id); s.all('ticks', { job_id: j.id }).forEach(x => s.remove('ticks', x.id));
+    return ['Job deleted', `Deleted job: ${j.title}`];
+  },
   saveSpecial(s, me, b) {
     need(isDate(b.date), 'Choose a date.');
     const d = { date: b.date, label: text(b.label, 40, 'a name for the day') };

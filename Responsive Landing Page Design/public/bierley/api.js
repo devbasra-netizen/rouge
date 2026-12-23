@@ -3,9 +3,9 @@
 import { memoryStore, DEFAULT_HOURS } from './schema.js';
 import { run, state } from './actions.js';
 import { guess } from './invoice-text.js';
-import { addDays, dow, mondayOf } from './rules.js';
+import { addDays, dow, mins, mondayOf, toTime } from './rules.js';
 
-const KEY = 'bierley-demo-1', page = document.documentElement.dataset.as;
+const KEY = 'bierley-demo-2', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
 
 function sample() {
@@ -19,12 +19,19 @@ function sample() {
     { date: `${+y + 1}-01-01`, label: 'New Year’s Day', shop: ['10:00', '16:00'], po: null }];
   s.insert('settings', { key: 'special', value: JSON.stringify(special) });
   const PO = ['Sam', 'Priya', 'Tom', 'Grace', 'Sam', 'Grace'], AM = ['Leo', 'Nadia', 'Leo', 'Owen', 'Leo', 'Priya', 'Nadia'], PM = ['Ruth', 'Owen', 'Nadia', 'Ruth', 'Owen', 'Tom', 'Owen'];
+  // The staff page is Sam's, so Sam always works today.
+  const td = dow(today); if (PO[td]) PO[td] = 'Sam';
   for (const w of [-14, -7, 0, 7]) for (let i = 0; i < 7; i++) {
     const date = on(w + i), sp = special.find(x => x.date === date), shop = sp ? sp.shop : DEFAULT_HOURS.shop[i], po = sp ? sp.po : DEFAULT_HOURS.po[i];
     const add = (n, area, start, end, break_min) => s.insert('shifts', { user_id: n ? id[n] : null, date, area, start, end, break_min, note: '', absent: 0 });
     if (shop) { add(AM[i], 'shop', shop[0], '13:30', 30); add(w === 7 && i === 3 ? null : PM[i], 'shop', w === 7 && i === 1 ? '15:00' : '13:30', shop[1], 30); }
     if (po) add(PO[i], 'po', ...po, i < 5 ? 30 : 0);
   }
+  if (!s.all('shifts', { user_id: id.Sam, date: today }).length) s.insert('shifts', { user_id: id.Sam, date: today, area: 'shop', start: '09:00', end: '17:00', break_min: 30, note: '', absent: 0 });
+  const clock = now().time;
+  for (const x of s.all('shifts')) if (x.user_id && x.user_id !== id.Sam && (x.date < today || (x.date === today && x.start < clock))) {
+    s.update('shifts', x.id, { started: toTime(mins(x.start) + (x.id % 5 === 0 ? 9 : -4)), ended: x.date < today || x.end < clock ? toTime(mins(x.end) + 3) : null });
+  } else if (x.user_id === id.Sam && x.date < today) s.update('shifts', x.id, { started: x.start, ended: x.end });
   for (const w of [-14, -7, 0, 7]) s.insert('published', { week: on(w) });
   const next = (n, test = () => true) => s.all('shifts').filter(x => x.user_id === id[n] && x.date > today && test(x))[0];
   const offered = next('Nadia'), taken = next('Tom', x => x.area === 'shop');
@@ -33,8 +40,25 @@ function sample() {
   const off = (n, a, b, days, status) => s.insert('timeoff', { user_id: id[n], from_date: on(a), to_date: on(b), kind: 'Holiday', reason: '', days, status });
   off('Sam', 21, 25, 4, 'approved'); off('Priya', 8, 9, 2, 'pending'); off('Leo', 28, 32, 5, 'approved');
   s.insert('notices', { title: 'Deliveries come before stocking up', body: 'When a delivery arrives, check it against the invoice first and write down anything missing. Then put chilled and frozen away before anything else.', date: addDays(today, -1) });
-  [['Check fridge and freezer temperatures', 'shop'], ['Pull out-of-date bread and milk', 'shop'], ['Face up the drinks fridges', 'shop'], ['Tidy the parcel shelf', 'po']].forEach(([title, area]) => s.insert('jobs', { title, area }));
-  s.insert('ticks', { job_id: 1, date: today, time: '06:45', user_id: id[AM[dow(today)]] });
+  const at = m => { const x = Math.min(23.5 * 60, Math.max(9.5 * 60, Math.ceil((+clock.slice(0, 2) * 60 + +clock.slice(3) + m) / 30) * 30)); return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+  const job = (title, due, whoOrArea, repeat = 'daily', date = on(-14), details = '') => s.insert('jobs', { title, details, due, repeat, date, until: null, user_id: id[whoOrArea] ?? null, area: whoOrArea === 'po' ? 'po' : 'shop' });
+  const jobs = [
+    job('Check fridge and freezer temperatures', '08:00', 'shop', 'daily', on(-14), 'Write them in the temperature book.'),
+    job('Pull out-of-date bread and milk', '10:00', 'shop'),
+    job('Face up the drinks fridges', '18:00', 'shop'),
+  ];
+  job('Put parcels ready for collection', at(20), 'Sam', 'once', today, 'Newest at the back, sorted by surname.');
+  job('Restock the envelopes', at(45), 'Sam', 'once', today);
+  job('Wipe down the counter and card machine', at(75), 'Sam', 'once', today);
+  job('Check the Booker delivery against the invoice', '11:00', AM[(td + 1) % 7], 'once', addDays(today, 1), 'Write down anything missing before it goes on the shelf.');
+  for (let n = 0; n < 9; n++) jobs.slice(0, 3).forEach((j, i) => {
+    const date = addDays(today, -n), due = ['08:00', '10:00', '18:00'][i], time = ['06:45', '09:20', '17:10'][i];
+    if ((n === 0 && (i === 1 || clock < time)) || (n === 2 && i === 2)) return; // one missed today, one earlier in the week
+    const late = n === 1 && i === 1;
+    s.insert('ticks', { job_id: j, date, time: late ? '10:35' : time, user_id: id[(i === 2 ? PM : AM)[dow(date)]], late: late ? 1 : 0 });
+  });
+  const said = s.all('shifts', { date: today, user_id: id[AM[td]] })[0]; // the 10am job was missed on this shift
+  if (said?.ended) s.update('shifts', said.id, { end_note: 'Big delivery came at 9:30, so I didn’t get to the bread and milk.' });
   const rec = (n, title, kind, a, b, note) => s.insert('records', { user_id: id[n], title, kind, done_date: on(a), expiry_date: b == null ? null : on(b), note });
   rec('Leo', 'Age-restricted sales refresher', 'Training', -350, 15, 'Certificate in the office folder');
   rec('Sam', 'Post Office counter training', 'Training', -120, 245, ''); rec('Sam', 'Signed contract', 'Document', -400, null, 'Paper copy in the office');
@@ -47,9 +71,9 @@ function sample() {
 }
 
 let s;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ week: mondayOf(now().date), data: s.dump() })); } catch { /* storage is off: the demo still works on this page */ } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ day: now().date, data: s.dump() })); } catch { /* storage is off: the demo still works on this page */ } };
 function open() {
-  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.week === mondayOf(now().date)) { s = memoryStore(x.data); return; } } catch { /* start fresh */ }
+  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.day === now().date) { s = memoryStore(x.data); return; } } catch { /* start fresh */ }
   s = sample(); save();
 }
 open();
@@ -80,8 +104,9 @@ export const api = {
   async post(name, body = {}) {
     if (name === 'password') throw new Error('There are no passwords in the demo.');
     open(); // pick up changes made on the other page
-    const r = run(s, me(), name, structuredClone(body), { now: now(), hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f) });
+    const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f) });
     save(); return r;
   },
 };
-addEventListener('storage', e => { if (e.key === KEY) open(); });
+// With both pages open side by side, each one follows the other.
+addEventListener('storage', e => { if (e.key === KEY) { open(); document.dispatchEvent(new Event('visibilitychange')); } });
