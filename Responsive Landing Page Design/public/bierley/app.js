@@ -1,6 +1,6 @@
-import { api } from './api.js';
-import { BRAND } from './brand.js';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js';
+import { api } from './api.js?v=a9ee23bf4a';
+import { BRAND } from './brand.js?v=a9ee23bf4a';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a9ee23bf4a';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
