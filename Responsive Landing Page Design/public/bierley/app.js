@@ -1,9 +1,9 @@
-import { api } from './api.js?v=a021db66ef';
-import { BRAND } from './brand.js?v=a021db66ef';
-import { startCamera } from './scan.js?v=a021db66ef';
-import { orderBefore, weatherTips } from './weather.js?v=a021db66ef';
-import { easyPassword } from './words.js?v=a021db66ef';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a021db66ef';
+import { api } from './api.js?v=e3fcd1b440';
+import { BRAND } from './brand.js?v=e3fcd1b440';
+import { startCamera } from './scan.js?v=e3fcd1b440';
+import { orderBefore, weatherTips } from './weather.js?v=e3fcd1b440';
+import { easyPassword } from './words.js?v=e3fcd1b440';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=e3fcd1b440';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -467,7 +467,7 @@ const DEVICE = {
   demo: () => h`<p>In this demo, alerts show at the top of the admin page while it’s open. The full version sends them to the owner’s phone, even when the app is closed.</p><button class="btn" data-act="testAlert" style="margin-top:12px">Show a test alert</button>`,
   on: () => h`<p>Alerts are on for this device.</p><div class="acts" style="margin-top:12px"><button class="btn" data-act="testAlert">Send a test alert</button><button class="btn line" data-act="alertsOff">Turn off here</button></div>`,
   off: () => h`<p>Get alerts on this device, even when the app is closed.</p><button class="btn" data-act="alertsOn" style="margin-top:12px">Turn on alerts</button>`,
-  install: () => h`<p>On iPhone and iPad, add the app to the Home Screen first:</p><ol><li>Tap the Share button in Safari.</li><li>Tap Add to Home Screen.</li><li>Open the app from the Home Screen and come back to this page.</li></ol>`,
+  install: () => h`<p>On iPhone and iPad, add the app to the Home Screen first:</p><ol><li>In Safari, tap the menu button by the web address, then Share. On older iPhones, tap the Share button.</li><li>Scroll down, tap Add to Home Screen, then Add.</li><li>Open the app from the Home Screen and come back to this page.</li></ol>`,
   blocked: () => h`<p>Alerts are blocked for this app. Allow notifications for it in your phone or browser settings, then come back here.</p>`,
   none: () => h`<p>This browser can’t get alerts. Try Chrome on Android, or Safari on iPhone.</p>`,
 };

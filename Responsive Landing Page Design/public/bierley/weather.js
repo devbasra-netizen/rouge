@@ -1,5 +1,5 @@
 // What the forecast means for the shop. Used by the alerts, the assistant and the Today page.
-import { addDays, dow, jobOn } from './rules.js?v=a021db66ef';
+import { addDays, dow, jobOn } from './rules.js?v=e3fcd1b440';
 
 const name = d => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dow(d)];
 // The most useful name for a run of days: "today", "at the weekend", "Fri to Sun".

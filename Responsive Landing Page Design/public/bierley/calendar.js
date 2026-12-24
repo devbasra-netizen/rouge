@@ -1,5 +1,5 @@
 // Someone's published shifts as a calendar file that phones and laptops can open or follow.
-import { AREAS, addDays, mondayOf } from './rules.js?v=a021db66ef';
+import { AREAS, addDays, mondayOf } from './rules.js?v=e3fcd1b440';
 
 export const ADDRESS = 'Bierley Superstore, 73 Hambledon Avenue, Bradford BD4 6AX';
 const london = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

@@ -1,5 +1,5 @@
 // Reads barcodes from the camera. Pictures stay on the phone: only the number is used.
-import { goodBarcode } from './rules.js?v=a021db66ef';
+import { goodBarcode } from './rules.js?v=e3fcd1b440';
 
 const here = p => new URL(p, import.meta.url).href;
 let making;

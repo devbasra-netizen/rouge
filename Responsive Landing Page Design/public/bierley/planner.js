@@ -1,11 +1,11 @@
 // Works out plans for the owner: holiday cover, sick cover and a daily briefing. No AI needed.
 // A plan is a list of changes tried out on a copy of the data, so clashes show up before anything is real.
-import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a021db66ef';
-import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=a021db66ef';
-import { alertSettings, jobsOnDay } from './alerts.js?v=a021db66ef';
-import { weatherOf } from './feeds.js?v=a021db66ef';
-import { weatherTips } from './weather.js?v=a021db66ef';
-import { SCHEMA, memoryStore } from './schema.js?v=a021db66ef';
+import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=e3fcd1b440';
+import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=e3fcd1b440';
+import { alertSettings, jobsOnDay } from './alerts.js?v=e3fcd1b440';
+import { weatherOf } from './feeds.js?v=e3fcd1b440';
+import { weatherTips } from './weather.js?v=e3fcd1b440';
+import { SCHEMA, memoryStore } from './schema.js?v=e3fcd1b440';
 
 const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o }).format(new Date(d + 'T12:00:00Z')).replace(',', '');
 export const nice = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });

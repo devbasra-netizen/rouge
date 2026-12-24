@@ -1,8 +1,8 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=a021db66ef';
-import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=a021db66ef';
-import { weatherOf } from './feeds.js?v=a021db66ef';
-import { DEFAULT_HOURS } from './schema.js?v=a021db66ef';
+import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=e3fcd1b440';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=e3fcd1b440';
+import { weatherOf } from './feeds.js?v=e3fcd1b440';
+import { DEFAULT_HOURS } from './schema.js?v=e3fcd1b440';
 
 export class Refused extends Error {}
 const no = msg => { throw new Refused(msg); };
@@ -26,6 +26,8 @@ export const specialOf = s => JSON.parse(s.get('settings', { key: 'special' })?.
 export const profileOf = s => ({ call_me: '', in_charge: null, notes: '', length: 'short', ...JSON.parse(s.get('settings', { key: 'ai_profile' })?.value || '{}') });
 const leaveStart = s => +(s.get('settings', { key: 'leave_start' })?.value || 1);
 const setting = (s, key, value) => { const r = s.get('settings', { key }); r ? s.update('settings', r.id, { value }) : s.insert('settings', { key, value }); };
+// Dates and times in the activity list, written the way people read them.
+const plain = t => t.replace(/\b\d{4}-\d\d-\d\d\b/g, d => isDate(d) ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(d + 'T12:00:00Z')).replace(',', '') : d).replace(/\b([01]\d|2[0-3]):[0-5]\d\b/g, clock);
 const pence = (v, label) => {
   const n = v === '' || v == null ? 0 : Math.round(Number(v) * 100);
   need(Number.isInteger(n) && n >= 0 && n < 1e8, `Enter ${label} in pounds, such as 120.50.`);
@@ -40,7 +42,7 @@ export const seeOf = s => { const v = s.get('settings', { key: 'see' })?.value; 
 function staffRota(s, me, all) {
   const see = seeOf(s), days = new Set(all.filter(x => x.user_id === me.id && !x.absent).map(x => x.date));
   const clear = x => x.user_id === me.id || (x.user_id && !x.private && (see === 'all' || (see === 'day' && days.has(x.date))));
-  const offers = new Set(s.all('swaps', { status: 'open' }).map(w => w.shift_id));
+  const offers = new Set(s.all('swaps').filter(w => w.status === 'open' || (w.status === 'taken' && w.to_user === me.id)).map(w => w.shift_id)); // up for grabs, or they've asked for it
   const shifts = all.flatMap(({ private: hidden, ...x }) => {
     if (x.user_id === me.id) return [{ ...x, private: hidden ? 1 : 0 }];
     const bare = { ...x, absent: 0, started: null, ended: null, end_note: null };
@@ -423,7 +425,7 @@ const OWNER = {
     const r = { supplier: text(b.supplier, 60, 'the supplier'), number: optional(b.number, 40), date: b.date, due_date: b.due_date || null, total: pence(b.total, 'the total'), vat: pence(b.vat, 'the VAT'), paid: b.paid ? 1 : 0, note: optional(b.note, 300) };
     need(r.total > 0, 'Enter the total.'); need(r.vat <= r.total, 'VAT cannot be more than the total.');
     const same = r.number && s.all('invoices').find(x => x.id !== b.id && x.number?.toLowerCase() === r.number.toLowerCase() && x.supplier.toLowerCase() === r.supplier.toLowerCase());
-    need(!same, same && `Invoice ${r.number} from ${r.supplier} is already saved, dated ${same.date}.`);
+    need(!same, same && `Invoice ${r.number} from ${r.supplier} is already saved, dated ${plain(same.date)}.`);
     if (b.file) { need(ctx.hasFile(b.file), 'The photo did not upload. Add it again.'); r.file = b.file; r.text = optional(b.text, 20000); }
     old ? s.update('invoices', old.id, r) : s.insert('invoices', r);
     return ['Invoice saved', `${old ? 'Changed' : 'Added'} invoice ${r.number} from ${r.supplier}, £${(r.total / 100).toFixed(2)}`];
@@ -658,6 +660,6 @@ export function run(s, me, action, body, ctx) {
   need(Object.hasOwn(OWNER, action), 'That action does not exist.');
   need(me.role === 'owner', 'Only the owner can do that.');
   const [message, log, extra] = OWNER[action](s, me, b, ctx);
-  if (log) s.insert('audit', { at: `${ctx.now.date} ${ctx.now.time}`, user_id: me.id, what: log });
+  if (log) s.insert('audit', { at: `${ctx.now.date} ${ctx.now.time}`, user_id: me.id, what: plain(log) });
   return { message, extra };
 }
