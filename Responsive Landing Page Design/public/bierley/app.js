@@ -1,8 +1,8 @@
-import { api } from './api.js?v=0e52e64829';
-import { BRAND } from './brand.js?v=0e52e64829';
-import { startCamera } from './scan.js?v=0e52e64829';
-import { orderBefore, weatherTips } from './weather.js?v=0e52e64829';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0e52e64829';
+import { api } from './api.js?v=d27c739b12';
+import { BRAND } from './brand.js?v=d27c739b12';
+import { startCamera } from './scan.js?v=d27c739b12';
+import { orderBefore, weatherTips } from './weather.js?v=d27c739b12';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=d27c739b12';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);

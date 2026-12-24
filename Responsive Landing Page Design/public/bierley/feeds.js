@@ -1,6 +1,6 @@
 // Information from outside the shop: the forecast, food recalls and product names.
 // Reading the answers is kept separate from fetching them, so the demo can use the same code.
-import { addDays, goodBarcode } from './rules.js?v=0e52e64829';
+import { addDays, goodBarcode } from './rules.js?v=d27c739b12';
 
 export const PLACE = { lat: 53.7667, lon: -1.7305 }; // BD4 6AX
 export const FORECAST = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${PLACE.lat}&lon=${PLACE.lon}`;
@@ -40,7 +40,7 @@ export function readRecalls(json) {
     const ref = str(a.notation, 40), title = str(a.shortTitle || a.title, 200);
     if (!kind || !ref || !title || !/^\d{4}-\d\d-\d\d/.test(a.created || '') || (a.status?.label && a.status.label !== 'Published')) return [];
     const products = [a.productDetails].flat().filter(Boolean).slice(0, 30).map(p => {
-      const lots = [p.batchDescription].flat().filter(Boolean).slice(0, 12).map(b => [[b.useByDescription ?? b.useByDate, 'use by'], [b.bestBeforeDescription ?? b.bestBeforeDate, 'best before'], [b.batchCode, 'batch'], [b.lotNumber, 'lot']].filter(([v]) => typeof v === 'string' && v).map(([v, l]) => `${l} ${str(v, 160)}`).join(', ')).filter(Boolean);
+      const lots = [p.batchDescription].flat().filter(Boolean).slice(0, 12).map(b => [[b.useByDescription ?? b.useByDate, 'use by'], [b.bestBeforeDescription ?? b.bestBeforeDate, 'best before'], [b.batchCode, 'batch'], [b.lotNumber, 'lot']].filter(([v]) => typeof v === 'string' && v).map(([v, l]) => `${l} ${str(v, 160).replace(/^All\b/, 'all')}`.replace(/^batch all batch/, 'all batch')).join(', ')).filter(Boolean);
       return { name: str(p.productName, 120), size: str(p.packSizeDescription, 80), lots: lots.join('; ').slice(0, 600) };
     }).filter(p => p.name);
     let url = null; try { const u = new URL(a.alertURL); if (u.protocol === 'https:' && /(^|\.)food\.gov\.uk$/.test(u.hostname)) url = u.href; } catch { /* no link */ }

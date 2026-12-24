@@ -1,10 +1,10 @@
 // The owner's AI assistant. It can look things up and line up changes, but only the owner can make them happen.
-import { AREAS, DAYS, addDays, clock, dow, isDate, isTime, mondayOf, openOn, total } from './rules.js?v=0e52e64829';
-import { Refused, hoursOf, profileOf, run, specialOf } from './actions.js?v=0e52e64829';
-import { alertSettings, jobsOnDay } from './alerts.js?v=0e52e64829';
-import { weatherOf } from './feeds.js?v=0e52e64829';
-import { orderBefore, weatherTips } from './weather.js?v=0e52e64829';
-import { Draft, briefing, quickPlan, draftHoliday, draftSick, gapsOn, hrs, moneyFor, nice, pounds, span, whoIsFree } from './planner.js?v=0e52e64829';
+import { AREAS, DAYS, addDays, clock, dow, isDate, isTime, mondayOf, openOn, total } from './rules.js?v=d27c739b12';
+import { Refused, hoursOf, profileOf, run, specialOf } from './actions.js?v=d27c739b12';
+import { alertSettings, jobsOnDay } from './alerts.js?v=d27c739b12';
+import { weatherOf } from './feeds.js?v=d27c739b12';
+import { orderBefore, weatherTips } from './weather.js?v=d27c739b12';
+import { Draft, briefing, quickPlan, draftHoliday, draftSick, gapsOn, hrs, moneyFor, nice, pounds, span, whoIsFree } from './planner.js?v=d27c739b12';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-6';
 const MAX_ROUNDS = 14;
