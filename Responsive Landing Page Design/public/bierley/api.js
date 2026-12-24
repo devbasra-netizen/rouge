@@ -1,15 +1,16 @@
 // The demo: the real rules running in the browser on sample data.
 // Changes are kept on this device only, so the staff page and the admin page share them.
-import { memoryStore, DEFAULT_HOURS } from './schema.js?v=70abd01149';
-import { run, state } from './actions.js?v=70abd01149';
-import { checkAlerts } from './alerts.js?v=70abd01149';
-import { ask, assistantState, claude, quick, record } from './assistant.js?v=70abd01149';
-import { calendarFile } from './calendar.js?v=70abd01149';
-import { FORECAST, RECALLS, findProduct, keepRecalls, keepWeather, readForecast, readRecalls } from './feeds.js?v=70abd01149';
-import { guess } from './invoice-text.js?v=70abd01149';
-import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=70abd01149';
+import { memoryStore, DEFAULT_HOURS } from './schema.js?v=a021db66ef';
+import { password, run, state } from './actions.js?v=a021db66ef';
+import { checkAlerts } from './alerts.js?v=a021db66ef';
+import { ask, assistantState, claude, quick, record } from './assistant.js?v=a021db66ef';
+import { calendarFile } from './calendar.js?v=a021db66ef';
+import { FORECAST, RECALLS, findProduct, keepRecalls, keepWeather, readForecast, readRecalls } from './feeds.js?v=a021db66ef';
+import { guess } from './invoice-text.js?v=a021db66ef';
+import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=a021db66ef';
+import { easyPassword } from './words.js?v=a021db66ef';
 
-const KEY = 'bierley-demo-7', page = document.documentElement.dataset.as;
+const KEY = 'bierley-demo-8', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
 
 function sample() {
@@ -40,6 +41,8 @@ function sample() {
     s.update('shifts', x.id, { started: toTime(mins(x.start) + (x.user_id === id['Sam'] && x.date < today ? 9 : -4)), ended: x.date < today || x.end < clock ? toTime(mins(x.end) + 3) : null });
   } else if (x.user_id === id.Yusuf && x.date < today) s.update('shifts', x.id, { started: x.start, ended: x.end });
   for (const w of [-14, -7, 0, 7]) s.insert('published', { week: on(w) });
+  // One private shift, for one of the invented staff, on a day the sample staff member works.
+  const idle = (n, date) => !s.all('shifts', { user_id: id[n], date }).length, hush = s.all('shifts').filter(x => x.user_id === id.Yusuf && x.date > today).flatMap(x => ['Priya', 'Sam'].filter(n => idle(n, x.date)).map(n => ({ n, date: x.date })))[0]; if (hush) s.insert('shifts', { user_id: id[hush.n], date: hush.date, area: 'shop', start: '10:00', end: '12:00', break_min: 0, note: 'Stock count in the back', absent: 0, private: 1 });
   const next = (n, test = () => true) => s.all('shifts').filter(x => x.user_id === id[n] && x.date > today && test(x))[0];
   const offered = next('Henmat'), taken = next('Andy', x => x.area === 'shop');
   if (offered) s.insert('swaps', { shift_id: offered.id, from_user: id.Henmat, to_user: null, status: 'open' });
@@ -108,11 +111,26 @@ function skies(today, hot) {
 let s;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ day: now().date, data: s.dump() })); } catch { /* storage is off: the demo still works on this page */ } };
 function open() {
-  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.day === now().date) { s = memoryStore(x.data); return; } } catch { /* start fresh */ }
-  s = sample(); save();
+  let old; try { const x = JSON.parse(localStorage.getItem(KEY)); if (x?.day === now().date) { s = memoryStore(x.data); return; } old = x?.data; } catch { /* start fresh */ }
+  s = sample();
+  // The rota starts again each day, but logins made here are kept.
+  for (const u of old?.t?.users || []) { const { id, ...r } = u, mine = s.get('users', { username: u.username }); mine ? s.update('users', mine.id, { pw: u.pw, must_change: u.must_change }) : s.insert('users', r); }
+  save();
 }
 open();
-const me = () => s.get('users', { username: page === 'admin' ? 'owner' : 'yusuf' }) || s.all('users')[0];
+// The staff and admin pages are always the same two people. The front page asks who you are.
+const WHO = 'bierley-demo-user', PASS = 'bierley-demo';
+let user = null; try { user = localStorage.getItem(WHO) || sessionStorage.getItem(WHO); } catch { /* until the page closes */ }
+const me = () => page ? s.get('users', { username: page === 'admin' ? 'owner' : 'yusuf' }) || s.all('users')[0] : s.all('users').find(u => String(u.id) === user && u.active && (u.pw || PASS));
+const isOwner = () => me()?.role === 'owner';
+// Passwords are scrambled before they're kept, even here. The sample people share one that's shown on the page.
+async function scramble(pw, salt = crypto.randomUUID()) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 210_000 }, k, 256);
+  return `${salt}:${[...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')}`;
+}
+const matches = async (pw, u) => u.pw ? await scramble(pw, u.pw.split(':')[0]) === u.pw : pw === PASS;
+function become(u, keep) { user = u ? String(u.id) : null; for (const [st, on] of [['localStorage', keep], ['sessionStorage', !keep]]) try { u && on ? window[st].setItem(WHO, user) : window[st].removeItem(WHO); } catch { /* this page only */ } }
 // The owner's own API key. It lives in this tab only, and goes nowhere except Anthropic.
 const KEYNAME = 'bierley-claude-key';
 let key = null; try { key = sessionStorage.getItem(KEYNAME); } catch { /* kept in memory instead */ }
@@ -139,12 +157,12 @@ const files = new Map();
 const here = p => new URL(p, import.meta.url).href;
 
 export const api = {
-  demo: true,
+  demo: true, page, pass: PASS,
   reset() { hot = false; s = sample(); save(); asked = false; outside(); },
   async state(week) {
-    if (!page) throw Object.assign(new Error('Choose a page'), { status: 401 });
-    open(); outside(); checkAlerts(s, now()); save();
-    return state(s, me(), now(), week, page === 'admin' ? assistantState(s, me(), now(), !!key) : null);
+    open(); if (!me()) throw Object.assign(new Error('Sign in to continue.'), { status: 401 });
+    outside(); checkAlerts(s, now()); save();
+    return state(s, me(), now(), week, isOwner() ? assistantState(s, me(), now(), !!key) : null);
   },
   setKey(k) {
     if (k && !/^sk-ant-[\w-]{20,}$/.test(k)) throw new Error('That doesn’t look like a Claude API key. They start with sk-ant-.');
@@ -176,11 +194,25 @@ export const api = {
     } catch { return { file: name, text: '', guess: {}, message: 'This photo couldn’t be read here. Fill these in from the invoice.' }; } finally { worker?.terminate(); }
   },
   async post(name, body = {}) {
-    if (name === 'password') throw new Error('There are no passwords in the demo.');
+    open();
+    if (name === 'login') {
+      const u = s.get('users', { username: String(body.username || '').trim().toLowerCase() });
+      if (!u?.active || !await matches(String(body.password || ''), u)) throw new Error('That username and password do not match.');
+      s.update('users', u.id, { last_in: Object.values(now()).join(' ') }); save(); become(u, body.keep !== false); return { message: 'Signed in' };
+    }
+    if (name === 'logout') { become(null); return { message: 'Signed out' }; }
+    if (!me()) throw Object.assign(new Error('Sign in to continue.'), { status: 401 });
+    if (name === 'password') {
+      if (page) throw new Error('These two pages don’t use passwords. Sign in from the front page to try this.');
+      const u = me(); if (!await matches(String(body.current || ''), u)) throw new Error('Your current password is not right.');
+      if (body.current === body.password) throw new Error('Choose a different password from the current one.');
+      s.update('users', u.id, { pw: await scramble(password(body.password, u.username)), must_change: 0 }); save(); return { message: 'Password changed' };
+    }
     if (name === 'testAlert') { s.insert('alerts', { key: 'test:' + Date.now(), ...now(), title: 'Test alert', body: 'Alerts from the shop will look like this.' }); save(); return { message: 'Test alert sent' }; }
-    open(); // pick up changes made on the other page
     if (name === 'quickPlan') { const r = quick(s, me(), now(), body); save(); return r; }
-    const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f), secret: () => ({ token: '', print: '' }) });
+    const given = ['saveStaff', 'resetPassword'].includes(name) ? body.password || easyPassword(n => crypto.getRandomValues(new Uint32Array(1))[0] % n) : null, print = given && await scramble(String(given));
+    open(); // pick up changes made on another page
+    const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => print, temp: () => given, revoke() {}, hasFile: f => files.has(f), secret: () => ({ token: '', print: '' }) });
     save(); return r;
   },
 };

@@ -1,7 +1,7 @@
 // One description of the data, used by the SQLite store and the in-memory store.
 export const SCHEMA = {
-  users: { name: 'TEXT', username: 'TEXT', role: 'TEXT', po_trained: 'INTEGER', phone: 'TEXT', rate_pence: 'INTEGER', holiday_days: 'REAL', active: 'INTEGER', pw: 'TEXT', must_change: 'INTEGER' },
-  shifts: { user_id: 'INTEGER', date: 'TEXT', area: 'TEXT', start: 'TEXT', end: 'TEXT', break_min: 'INTEGER', note: 'TEXT', absent: 'INTEGER', started: 'TEXT', ended: 'TEXT', end_note: 'TEXT' },
+  users: { name: 'TEXT', username: 'TEXT', role: 'TEXT', po_trained: 'INTEGER', phone: 'TEXT', rate_pence: 'INTEGER', holiday_days: 'REAL', active: 'INTEGER', pw: 'TEXT', must_change: 'INTEGER', last_in: 'TEXT' },
+  shifts: { user_id: 'INTEGER', date: 'TEXT', area: 'TEXT', start: 'TEXT', end: 'TEXT', break_min: 'INTEGER', note: 'TEXT', absent: 'INTEGER', started: 'TEXT', ended: 'TEXT', end_note: 'TEXT', private: 'INTEGER' },
   published: { week: 'TEXT' },
   signoffs: { user_id: 'INTEGER', week: 'TEXT', mins: 'INTEGER', rate_pence: 'INTEGER' },
   timeoff: { user_id: 'INTEGER', from_date: 'TEXT', to_date: 'TEXT', kind: 'TEXT', reason: 'TEXT', days: 'REAL', status: 'TEXT' },

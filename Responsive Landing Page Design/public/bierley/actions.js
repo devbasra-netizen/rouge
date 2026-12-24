@@ -1,8 +1,8 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=70abd01149';
-import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=70abd01149';
-import { weatherOf } from './feeds.js?v=70abd01149';
-import { DEFAULT_HOURS } from './schema.js?v=70abd01149';
+import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=a021db66ef';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=a021db66ef';
+import { weatherOf } from './feeds.js?v=a021db66ef';
+import { DEFAULT_HOURS } from './schema.js?v=a021db66ef';
 
 export class Refused extends Error {}
 const no = msg => { throw new Refused(msg); };
@@ -34,7 +34,32 @@ const pence = (v, label) => {
 const unsign = (s, x) => x.user_id && s.all('signoffs', { user_id: x.user_id, week: mondayOf(x.date) }).forEach(r => s.remove('signoffs', r.id));
 const nameOf = (s, id) => s.get('users', { id })?.name ?? 'Someone';
 
+// How much of the rota staff can see: 'day' shows who's on for days they work, 'mine' only their own shifts, 'all' everything.
+export const seeOf = s => { const v = s.get('settings', { key: 'see' })?.value; return ['mine', 'day', 'all'].includes(v) ? v : 'day'; };
+// What one member of staff may see. Names are taken out here, on the server, so they never reach the phone.
+function staffRota(s, me, all) {
+  const see = seeOf(s), days = new Set(all.filter(x => x.user_id === me.id && !x.absent).map(x => x.date));
+  const clear = x => x.user_id === me.id || (x.user_id && !x.private && (see === 'all' || (see === 'day' && days.has(x.date))));
+  const offers = new Set(s.all('swaps', { status: 'open' }).map(w => w.shift_id));
+  const shifts = all.flatMap(({ private: hidden, ...x }) => {
+    if (x.user_id === me.id) return [{ ...x, private: hidden ? 1 : 0 }];
+    const bare = { ...x, absent: 0, started: null, ended: null, end_note: null };
+    if (clear({ ...x, private: hidden })) return [bare];
+    if (hidden || (x.user_id && !offers.has(x.id))) return [];
+    return [{ ...bare, user_id: null, note: x.user_id ? '' : x.note }]; // needs someone, so they see the time but no names
+  });
+  const on = new Set(shifts.filter(x => x.user_id).map(x => `${x.user_id}:${x.date}`)), ids = new Set(shifts.map(x => x.user_id));
+  return { shifts, ids, days, sees: (id, date) => id === me.id || see === 'all' || on.has(`${id}:${date}`), name: id => id === me.id || see === 'all' ? id : null };
+}
+
 const JOB_DAYS = 35; // how far back the notice board goes
+const EASY = /^(password|qwerty|letmein|welcome|bierley|superstore|postoffice|\d+$)/i;
+export function password(pw, username = '') {
+  need(typeof pw === 'string' && pw.length >= 10, 'Use at least 10 characters. Three random words works well.');
+  need(pw.length <= 200, 'That password is too long.');
+  need(!EASY.test(pw.replace(/[\s_-]/g, '')) && !(username && pw.toLowerCase().includes(username.toLowerCase())), 'That one is too easy to guess. Three random words works well.');
+  return pw;
+}
 const brief = ({ text, ...r }) => r;
 export const onShift = (s, me, now) => me.role === 'owner' || s.all('shifts', { user_id: me.id, date: now.date }).some(x => x.started && !x.ended);
 
@@ -45,31 +70,31 @@ export function state(s, me, now, week, ai = null) {
   const hi = addDays(week > now.date ? week : mondayOf(now.date), 28);
   const inRange = r => r.date >= lo && r.date < hi;
   const published = s.all('published').map(p => p.week);
-  const shifts = s.all('shifts').filter(x => inRange(x) && (own || published.includes(mondayOf(x.date))))
-    .map(x => own || x.user_id === me.id ? x : { ...x, absent: 0, started: null, ended: null, end_note: null });
+  const inView = s.all('shifts').filter(x => inRange(x) && (own || published.includes(mondayOf(x.date)))), lim = own ? null : staffRota(s, me, inView);
+  const shifts = own ? inView : lim.shifts;
   const visible = new Set(shifts.map(x => x.id));
   const mine = r => own || r.user_id === me.id;
   return {
-    now, week, published, shifts, hours: hoursOf(s), special: specialOf(s), leave_start: leaveStart(s),
+    now, week, published, shifts, see: seeOf(s), hours: hoursOf(s), special: specialOf(s), leave_start: leaveStart(s),
     me: { id: me.id, name: me.name, username: me.username, role: me.role, phone: me.phone, holiday_days: me.holiday_days, po_trained: me.po_trained, must_change: me.must_change },
     staff: s.all('users').map(u => own
-      ? { id: u.id, name: u.name, username: u.username, role: u.role, po_trained: u.po_trained, phone: u.phone, rate_pence: u.rate_pence, holiday_days: u.holiday_days, active: u.active }
-      : { id: u.id, name: u.name, role: u.role, po_trained: u.po_trained, active: u.active }),
+      ? { id: u.id, name: u.name, username: u.username, role: u.role, po_trained: u.po_trained, phone: u.phone, rate_pence: u.rate_pence, holiday_days: u.holiday_days, active: u.active, last_in: u.last_in, must_change: u.must_change }
+      : { id: u.id, name: u.name, role: u.role, active: u.active }).filter(u => own || u.id === me.id || lim.ids.has(u.id)),
     signoffs: s.all('signoffs').filter(r => mine(r) && r.week >= lo && r.week < hi).map(r => own ? r : { ...r, rate_pence: undefined }),
     records: s.all('records').filter(mine),
     takings: own ? s.all('takings').filter(r => r.date >= addDays(now.date, -400)).sort((a, b) => b.date.localeCompare(a.date)) : [],
     timeoff: s.all('timeoff').filter(r => mine(r) && r.to_date >= addDays(now.date, -800)),
-    swaps: s.all('swaps').filter(w => ['open', 'taken'].includes(w.status) && visible.has(w.shift_id)),
+    swaps: s.all('swaps').filter(w => ['open', 'taken'].includes(w.status) && visible.has(w.shift_id)).map(w => own ? w : { ...w, from_user: w.from_user && lim.name(w.from_user), to_user: w.to_user && lim.name(w.to_user) }),
     notices: s.all('notices').reverse().slice(0, 20),
-    jobs: s.all('jobs').filter(j => (j.until || (j.repeat === 'once' ? j.date : now.date)) >= addDays(now.date, -JOB_DAYS)),
-    ticks: s.all('ticks').filter(x => x.date >= addDays(now.date, -JOB_DAYS)),
+    jobs: s.all('jobs').filter(j => (j.until || (j.repeat === 'once' ? j.date : now.date)) >= addDays(now.date, -JOB_DAYS) && (own || !j.user_id || j.user_id === me.id)),
+    ticks: s.all('ticks').filter(x => x.date >= addDays(now.date, -JOB_DAYS) && (own || x.user_id === me.id || lim.days.has(x.date))).map(x => own || lim.sees(x.user_id, x.date) ? x : { ...x, user_id: null }),
     invoices: own ? s.all('invoices').filter(r => r.date >= addDays(now.date, -400) || !r.paid).map(brief).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id) : [],
     alerts: own ? alertSettings(s) : null,
     alertLog: own ? s.all('alerts').slice(-30).reverse().map(({ key, ...a }) => a) : [],
     push: own ? { key: JSON.parse(s.get('settings', { key: 'push_keys' })?.value || '{}').publicKey, devices: s.all('devices', { user_id: me.id }).map(d => ({ id: d.id, label: d.label, date: d.date, tail: d.endpoint.slice(-24) })) } : null,
     ai: own ? ai : null,
     // Staff see what to check and what they've logged today. What things cost is for the owner.
-    dates: s.all('dates', { status: 'open' }).filter(x => own || x.date <= addDays(now.date, 2)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
+    dates: s.all('dates', { status: 'open' }).filter(x => own || x.date <= addDays(now.date, 2)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)).map(x => own ? x : { ...x, user_id: null }),
     waste: s.all('waste').filter(x => own ? x.date >= addDays(now.date, -60) : x.user_id === me.id && x.date === now.date).reverse().map(x => own ? x : { ...x, cost_pence: undefined }),
     products: own ? s.all('products').sort((a, b) => a.name.localeCompare(b.name)) : [],
     recalls: own ? s.all('recalls').sort((a, b) => b.created.localeCompare(a.created) || b.id - a.id).map(r => ({ ...r, products: JSON.parse(r.products) })) : [],
@@ -125,6 +150,7 @@ const STAFF = {
   offerShift(s, me, b, { now }) {
     const x = staffShift(s, b.shift_id, now);
     need(x.user_id === me.id, 'You can only offer your own shifts.');
+    need(!x.private, 'This shift is just between you and the owner. Speak to them if you can’t do it.');
     need(!s.all('swaps', { shift_id: x.id }).some(w => ['open', 'taken'].includes(w.status)), 'You have already offered this shift.');
     s.insert('swaps', { shift_id: x.id, from_user: me.id, to_user: null, status: 'open' });
     return 'Shift offered. It stays yours until the swap is approved';
@@ -147,7 +173,7 @@ const STAFF = {
   },
   askOpen(s, me, b, { now }) {
     const x = staffShift(s, b.shift_id, now);
-    need(!x.user_id, 'That shift has been filled.');
+    need(!x.user_id && !x.private, 'That shift has been filled.');
     need(!s.all('swaps', { shift_id: x.id, status: 'taken' }).length, 'Someone else has already asked for that shift.');
     checkPerson(s, me.id, x);
     s.insert('swaps', { shift_id: x.id, from_user: null, to_user: me.id, status: 'taken' });
@@ -176,10 +202,10 @@ const STAFF = {
   tickJob(s, me, b, { now }) {
     const j = s.get('jobs', { id: b.id });
     need(j && jobOn(j, now.date), 'You can only tick a job off on the day it is for.');
-    need(!j.user_id || j.user_id === me.id || me.role === 'owner', `This job is for ${nameOf(s, j.user_id)}.`);
+    need(!j.user_id || j.user_id === me.id || me.role === 'owner', 'This job is for someone else.');
     need(me.role === 'owner' || s.all('shifts', { user_id: me.id, date: now.date }).some(x => x.started && !x.ended), 'Start your shift first.');
     const t = s.get('ticks', { job_id: j.id, date: now.date });
-    if (t) { need(t.user_id === me.id || me.role === 'owner', `${nameOf(s, t.user_id)} ticked this one.`); s.remove('ticks', t.id); return 'Unticked'; }
+    if (t) { need(t.user_id === me.id || me.role === 'owner', 'Someone else ticked this one.'); s.remove('ticks', t.id); return 'Unticked'; }
     s.insert('ticks', { job_id: j.id, date: now.date, time: now.time, user_id: me.id, late: j.due && now.time > j.due ? 1 : 0 });
     return 'Done';
   },
@@ -271,11 +297,27 @@ const OWNER = {
     const sh = { ...span(b), area: b.area, user_id: b.user_id ? Number(b.user_id) : null, note: optional(b.note, 120) };
     const old = b.id && s.get('shifts', { id: b.id });
     need(!b.id || old, 'That shift has been deleted.');
+    // A private shift is only ever shown to the owner and the person doing it.
+    sh.private = b.private === undefined ? old?.private ?? 0 : b.private ? 1 : 0;
+    need(!b.private || sh.user_id, 'Choose who it’s for, or put it on the rota.');
     if (sh.user_id) checkPerson(s, sh.user_id, sh, b.id);
     unsign(s, sh); if (old) unsign(s, old);
-    if (old) { s.update('shifts', old.id, { ...sh, ...(old.user_id === sh.user_id && old.date === sh.date ? {} : FRESH) }); if (['user_id', 'date', 'start', 'end', 'area'].some(k => old[k] !== sh[k])) dropSwaps(s, old.id); }
+    if (old) { s.update('shifts', old.id, { ...sh, ...(old.user_id === sh.user_id && old.date === sh.date ? {} : FRESH) }); if (['user_id', 'date', 'start', 'end', 'area'].some(k => old[k] !== sh[k]) || (sh.private && !old.private)) dropSwaps(s, old.id); }
     else s.insert('shifts', { ...sh, absent: 0 });
-    return ['Shift saved', `${old ? 'Changed' : 'Added'} ${sh.user_id ? nameOf(s, sh.user_id) : 'an open shift'}: ${AREAS[sh.area]}, ${sh.date} ${sh.start} to ${sh.end}`];
+    return ['Shift saved', `${old ? 'Changed' : 'Added'} ${sh.user_id ? nameOf(s, sh.user_id) : 'an open shift'}: ${AREAS[sh.area]}, ${sh.date} ${sh.start} to ${sh.end}${sh.private ? ' (private)' : ''}`];
+  },
+  // The same shift for one person on several days. If one day can't be done, none are added.
+  addShifts(s, me, b) {
+    const dates = [...new Set(Array.isArray(b.dates) ? b.dates : [])].sort(), { id, dates: _, ...rest } = b;
+    need(dates.length, 'Choose at least one day.'); need(dates.length <= 14, 'Add up to 14 days at a time.');
+    for (const date of dates) { const sh = span({ ...rest, date }); if (b.user_id) checkPerson(s, Number(b.user_id), { ...sh, area: b.area }); }
+    const logs = dates.map(date => OWNER.saveShift(s, me, { ...rest, date })[1]);
+    return [dates.length === 1 ? 'Shift added' : `${dates.length} shifts added`, logs.length === 1 ? logs[0] : `${logs[0]}, and ${dates.length - 1} more day${dates.length > 2 ? 's' : ''}`];
+  },
+  savePrivacy(s, me, b) {
+    need(['mine', 'day', 'all'].includes(b.see), 'Choose what staff can see.');
+    setting(s, 'see', b.see);
+    return ['Saved', `Staff can now see ${{ mine: 'only their own shifts', day: 'who’s on for days they work', all: 'the whole rota' }[b.see]}`];
   },
   deleteShift(s, me, b) {
     const x = s.get('shifts', { id: b.id }) || no('That shift has already been deleted.');
@@ -423,9 +465,9 @@ const OWNER = {
     const same = s.get('users', { username });
     need(!same || same.id === b.id, 'That username is taken.');
     if (!b.id) {
-      const temp = ctx.temp();
-      s.insert('users', { ...u, active: 1, pw: ctx.hash(temp), must_change: 1 });
-      return ['Staff member added', `Added ${name}`, { username, temp }];
+      const temp = b.password ? password(b.password, username) : ctx.temp();
+      s.insert('users', { ...u, active: 1, pw: ctx.hash(temp), must_change: b.must_change === false ? 0 : 1 });
+      return ['Login created', `Added ${name}`, { name, username, temp, must_change: b.must_change !== false }];
     }
     const old = s.get('users', { id: b.id }) || no('That person is not on the staff list.');
     need(old.id !== me.id || (u.active && u.role === 'owner'), 'You cannot remove your own owner access.');
@@ -443,9 +485,9 @@ const OWNER = {
   resetPassword(s, me, b, ctx) {
     const u = s.get('users', { id: b.id }) || no('That person is not on the staff list.');
     need(u.id !== me.id, 'Change your own password from Account.');
-    const temp = ctx.temp();
-    s.update('users', u.id, { pw: ctx.hash(temp), must_change: 1 }); ctx.revoke(u.id);
-    return ['Password reset', `Reset the password for ${u.name}`, { username: u.username, temp }];
+    const temp = b.password ? password(b.password, u.username) : ctx.temp();
+    s.update('users', u.id, { pw: ctx.hash(temp), must_change: b.must_change === false ? 0 : 1 }); ctx.revoke(u.id);
+    return ['Password set', `Set a new password for ${u.name}`, { name: u.name, username: u.username, temp, must_change: b.must_change !== false }];
   },
   saveNotice(s, me, b, { now }) {
     const n = { title: text(b.title, 80, 'a title'), body: text(b.body, 1000, 'a message') };

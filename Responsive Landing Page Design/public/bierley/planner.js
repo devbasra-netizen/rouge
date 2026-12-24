@@ -1,11 +1,11 @@
 // Works out plans for the owner: holiday cover, sick cover and a daily briefing. No AI needed.
 // A plan is a list of changes tried out on a copy of the data, so clashes show up before anything is real.
-import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=70abd01149';
-import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=70abd01149';
-import { alertSettings, jobsOnDay } from './alerts.js?v=70abd01149';
-import { weatherOf } from './feeds.js?v=70abd01149';
-import { weatherTips } from './weather.js?v=70abd01149';
-import { SCHEMA, memoryStore } from './schema.js?v=70abd01149';
+import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a021db66ef';
+import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=a021db66ef';
+import { alertSettings, jobsOnDay } from './alerts.js?v=a021db66ef';
+import { weatherOf } from './feeds.js?v=a021db66ef';
+import { weatherTips } from './weather.js?v=a021db66ef';
+import { SCHEMA, memoryStore } from './schema.js?v=a021db66ef';
 
 const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o }).format(new Date(d + 'T12:00:00Z')).replace(',', '');
 export const nice = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -24,7 +24,7 @@ function describe(s, me, action, b) {
   const by = w => AREAS[w] ? (w === 'po' ? 'anyone on the Post Office counter' : 'anyone in the shop') : name(Number(w));
   const old = TABLE[action] && b.id ? s.get(TABLE[action], { id: b.id }) : null;
   switch (action) {
-    case 'saveShift': return `${b.user_id ? `${Name(b.user_id)} on` : 'Open shift for'} ${AREAS[b.area]}, ${nice(b.date)}, ${times(b)}${old ? ` (was ${old.user_id ? name(old.user_id) : 'open'}, ${old.date === b.date ? '' : nice(old.date) + ', '}${times(old)})` : ''}`;
+    case 'saveShift': return `${b.user_id ? `${Name(b.user_id)} on` : 'Open shift for'} ${AREAS[b.area]}, ${nice(b.date)}, ${times(b)}${old ? ` (was ${old.user_id ? name(old.user_id) : 'open'}, ${old.date === b.date ? '' : nice(old.date) + ', '}${times(old)})` : ''}${b.private ? ', private' : ''}`;
     case 'deleteShift': return `Remove ${old.user_id ? name(old.user_id) + '’s' : 'the open'} shift, ${nice(old.date)}, ${times(old)}`;
     case 'coverShift': { const x = findShift(s, b); return `${Name(b.user_id)} covers ${AREAS[b.area]}, ${nice(b.date)}, ${x ? times(x) : clock(b.start)}`; }
     case 'copyWeek': return `Copy the week before into the week of ${nice(b.week)}`;

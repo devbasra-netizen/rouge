@@ -1,6 +1,6 @@
 // Information from outside the shop: the forecast, food recalls and product names.
 // Reading the answers is kept separate from fetching them, so the demo can use the same code.
-import { addDays, goodBarcode } from './rules.js?v=70abd01149';
+import { addDays, goodBarcode } from './rules.js?v=a021db66ef';
 
 export const PLACE = { lat: 53.7667, lon: -1.7305 }; // BD4 6AX
 export const FORECAST = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${PLACE.lat}&lon=${PLACE.lon}`;

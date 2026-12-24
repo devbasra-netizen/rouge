@@ -1,8 +1,8 @@
 // Works out what the owner should be alerted about. Each thing is only ever alerted once.
-import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=70abd01149';
-import { orderBefore, weatherTips } from './weather.js?v=70abd01149';
-import { weatherOf } from './feeds.js?v=70abd01149';
-import { DEFAULT_HOURS } from './schema.js?v=70abd01149';
+import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=a021db66ef';
+import { orderBefore, weatherTips } from './weather.js?v=a021db66ef';
+import { weatherOf } from './feeds.js?v=a021db66ef';
+import { DEFAULT_HOURS } from './schema.js?v=a021db66ef';
 
 export const DEFAULT_ALERTS = { missed: true, grace: 15, late: true, late_min: 15, left: true, weather: true, hot: 22, dates: true, recalls: true };
 const read = (s, key, other) => JSON.parse(s.get('settings', { key })?.value || 'null') ?? other;

@@ -1,8 +1,9 @@
-import { api } from './api.js?v=70abd01149';
-import { BRAND } from './brand.js?v=70abd01149';
-import { startCamera } from './scan.js?v=70abd01149';
-import { orderBefore, weatherTips } from './weather.js?v=70abd01149';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=70abd01149';
+import { api } from './api.js?v=a021db66ef';
+import { BRAND } from './brand.js?v=a021db66ef';
+import { startCamera } from './scan.js?v=a021db66ef';
+import { orderBefore, weatherTips } from './weather.js?v=a021db66ef';
+import { easyPassword } from './words.js?v=a021db66ef';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=a021db66ef';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -15,13 +16,16 @@ const day = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
 const range = (a, b) => a === b ? day(a) : `${day(a)} to ${day(b)}`;
 const hrs = m => `${Math.floor(m / 60)}h${m % 60 ? ' ' + m % 60 + 'm' : ''}`;
 const gbp = p => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n, w, many = w + 's') => `${n} ${n === 1 ? w : many}`;
 const ICON = {
+  privacy: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', alerts: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
   today: 'M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 3v4M16 3v4M9 15l2 2 4-4',
+  left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', plus: 'M12 5v14M5 12h14', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  stock: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', staff: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20a6.500 6.500 0 0 1 13 0M16 4.300a3.500 3.500 0 0 1 0 6.400M18 14.500a6.500 6.500 0 0 1 3.500 5.500', records: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6', account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', activity: 'M3 12h4l3 7 4-14 3 7h4', notices: 'M4 10v4h3l7 4V6l-7 4zM17.500 9a4 4 0 0 1 0 6',
   rota: 'M4 6h10M4 12h16M10 18h10', requests: 'M4 5h16v11H9l-5 4z', board: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M8.500 13l2 2 4-4M8.500 18h7', ask: 'M4 5h16v11H9l-5 4zM8 9h8M8 12.500h5', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', money: 'M3 6h18v12H3zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM6 12h.01M18 12h.01', hours: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', more: 'M4 7h16M4 12h16M4 17h16',
 };
-const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
-const chev = h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
+const icon = n => h`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
+const chev = h`<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
 /* ---------- state ---------- */
 let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null, pending = null, typed = '', scanMode = 'waste', camera = null, lastScan = null;
@@ -59,37 +63,43 @@ async function act(name, body, quiet) {
 }
 
 /* ---------- frame ---------- */
-const board = (name, logo) => h`<span>${logo ? h`<img src="${logo}" alt="${name}">` : name}</span>`;
-const sign = () => h`<div class="sign">${board(BRAND.shop, BRAND.shopLogo)}${board(BRAND.postOffice, BRAND.postOfficeLogo)}</div>`;
-const TABS = () => own() ? [['today', 'Today'], ['ask', 'Ask'], ['rota', 'Rota'], ['board', 'Jobs'], ['hours', 'Wages'], ['money', 'Money'], ['more', 'More']] : [['today', 'Today'], ['rota', 'Rota'], ['requests', 'Time off'], ['hours', 'Hours'], ['more', 'More']];
-const demoBar = () => api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button><a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a></span></div>`;
+const board = (cls, name, logo) => h`<span class="${cls}">${logo ? h`<img src="${logo}" alt="${name}">` : name}</span>`;
+const fascia = () => h`<header class="fascia">${board('shopname', BRAND.shop, BRAND.shopLogo)}${board('poname', BRAND.postOffice, BRAND.postOfficeLogo)}</header>`;
+const TABS = () => own() ? [['today', 'Today'], ['rota', 'Rota'], ['board', 'Jobs'], ['money', 'Money'], ['ask', 'Ask'], ['more', 'More']] : [['today', 'Today'], ['rota', 'Rota'], ['requests', 'Time off'], ['hours', 'Hours'], ['more', 'More']];
+const demoBar = () => api.demo && h`<div class="demo"><span>Demo, sample data</span><span><button data-act="reset">Start again</button>${api.page ? h`<a href="${own() ? '../staff/' : '../admin/'}">${own() ? 'Staff page' : 'Admin page'}</a>` : h`<button data-act="signout">Sign out</button>`}</span></div>`;
+// The heading of a page, with its buttons and anything used to move through dates.
+const head = (title, { sub, acts, nav, back } = {}) => h`<div class="top">${back ? h`<button class="back" data-act="back">${icon('left')}Back</button>` : ''}<div class="titles"><h1>${title}</h1>${sub ? h`<p>${sub}</p>` : ''}</div>${acts ? h`<div class="acts">${acts}</div>` : ''}${nav || ''}</div>`;
+const ava = (id, area) => h`<span class="ava ${area || ''}" aria-hidden="true">${who(id).slice(0, 1)}</span>`;
 function render() {
   if (S.me.must_change) return firstPassword();
   // While on shift there is nothing else to open: just the job list.
   const live = !own() && openShift();
   document.body.className = live ? 'on-shift ' + live.area : '';
   if (live) { const y = scrollY; $('#app').innerHTML = shiftScreen(live); return scrollTo(0, y); }
-  if (!own() && ['board', 'ask'].includes(tab)) tab = 'today';
-  const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, ask: askPage, board: boardPage, requests, money, hours: own() ? ownerHours : myHours, more };
+  if (!own() && ['board', 'ask', 'money'].includes(tab)) tab = 'today';
+  if (own() && tab === 'hours') { tab = 'money'; moneyTab = 'wages'; }
+  const n = pendingCount(), todo = own() ? jobsOn(S.now.date).filter(j => jobState(j, S.now.date) === 'missed').length : 0, views = { today: own() ? ownerToday : myToday, rota, ask: askPage, board: boardPage, requests, money, hours: myHours, more };
   const y = scrollY;
-  $('#app').innerHTML = h`${demoBar()}
-    ${sign()}
-    <nav class="tabs" aria-label="Main">${TABS().map(([k, l]) => h`<button data-tab="${k}" ${tab === k || (own() && tab === 'requests' && k === 'today') ? h`aria-current="page"` : ''}>${icon(k)}${l}${k === (own() ? 'today' : 'requests') && n ? h`<b aria-label="${n} waiting">${n}</b>` : ''}${k === 'board' && todo ? h`<b aria-label="${todo} overdue">${todo}</b>` : ''}</button>`)}<div class="me"><strong>${S.me.name}</strong><button class="link" data-act="signout">${api.demo ? 'Leave demo' : 'Sign out'}</button></div></nav>
+  $('#app').innerHTML = h`${demoBar()}<div class="side">${fascia()}
+    <nav class="tabs" aria-label="Main">${TABS().map(([k, l]) => h`<button data-tab="${k}" ${tab === k || (own() && tab === 'requests' && k === 'today') ? h`aria-current="page"` : ''}><span class="pip">${icon(k)}${k === (own() ? 'today' : 'requests') && n ? h`<b aria-label="${n} waiting">${n}</b>` : ''}${k === 'board' && todo ? h`<b aria-label="${todo} overdue">${todo}</b>` : ''}</span>${l}</button>`)}</nav>
+    <div class="me"><span class="ava" aria-hidden="true">${S.me.name.slice(0, 1)}</span><div><strong>${S.me.name}</strong><button data-act="signout">${api.page ? 'Leave demo' : 'Sign out'}</button></div></div></div>
     <main>${views[tab]()}</main>`;
   scrollTo(0, y);
 }
 
 /* ---------- today ---------- */
 const future = s => s && s.date + s.start > S.now.date + S.now.time;
+// Shifts that need someone. Staff see when they are, never who else is on.
+function toTake(d) {
+  const taken = S.swaps.filter(w => w.status === 'taken'), open = S.swaps.filter(w => w.status === 'open'), offers = open.filter(w => w.from_user !== S.me.id && future(shiftOf(w.shift_id)));
+  const free = S.shifts.filter(s => !s.user_id && future(s) && !taken.some(w => w.shift_id === s.id) && !open.some(w => w.shift_id === s.id));
+  return [...offers.map(w => ({ s: shiftOf(w.shift_id), w })), ...free.map(s => ({ s }))].filter(x => !d || x.s.date === d).sort((a, b) => byTime(a.s, b.s))
+    .map(x => ({ ...x, why: x.s.area === 'po' && !S.me.po_trained ? 'Post Office trained staff only' : S.shifts.some(o => o.user_id === S.me.id && overlaps(o, x.s)) ? 'You’re already working then' : '' }));
+}
+const takeRow = ({ s, w, why }, dated) => h`<div class="row"><div><strong>${dated ? day(s.date) : `${t12(s.start)} to ${t12(s.end)}`}</strong><br><span class="soft">${dated ? `${t12(s.start)} to ${t12(s.end)}, ` : ''}${AREAS[s.area]}${s.note ? `. ${s.note}` : ''}${why ? `. ${why}` : ''}</span></div>${why ? '' : w ? h`<button class="btn line" data-act="takeShift" data-id="${w.id}">Take it</button>` : h`<button class="btn line" data-act="askOpen" data-shift="${s.id}">Take it</button>`}</div>`;
 function coverPanel(hideEmpty) {
-  const taken = S.swaps.filter(w => w.status === 'taken');
-  const offers = S.swaps.filter(w => w.status === 'open' && w.from_user !== S.me.id && future(shiftOf(w.shift_id)));
-  const free = S.shifts.filter(s => !s.user_id && future(s) && !taken.some(w => w.shift_id === s.id));
-  const list = [...offers.map(w => ({ s: shiftOf(w.shift_id), w })), ...free.map(s => ({ s }))].sort((a, b) => byTime(a.s, b.s));
-  if (!list.length && hideEmpty) return '';
-  return h`<section class="panel"><h2>Shifts you can take</h2>${list.length ? list.map(({ s, w }) => {
-    const why = s.area === 'po' && !S.me.po_trained ? 'Post Office trained staff only' : S.shifts.some(x => x.user_id === S.me.id && overlaps(x, s)) ? 'You’re already working then' : '';
-    return h`<div class="row"><div><strong>${day(s.date)}</strong>, ${t12(s.start)} to ${t12(s.end)}<br><span class="soft">${AREAS[s.area]}${w ? `, offered by ${who(w.from_user)}` : ''}${why ? `. ${why}` : ''}</span></div>${why ? '' : w ? h`<button class="btn line" data-act="takeShift" data-id="${w.id}">Take it</button>` : h`<button class="btn line" data-act="askOpen" data-shift="${s.id}">Take it</button>`}</div>`; }) : h`<p>Everything is covered.</p>`}</section>`;
+  const list = toTake(); if (!list.length && hideEmpty) return '';
+  return h`<section class="panel"><h2>Shifts you can take</h2>${list.length ? h`${S.see === 'day' ? h`<p class="small soft">You’ll see who else is on once the owner says yes.</p>` : ''}${list.map(x => takeRow(x, true))}` : h`<p>Everything is covered.</p>`}</section>`;
 }
 const onWith = s => S.shifts.filter(x => x.id !== s.id && x.user_id && !x.absent && overlaps(x, s)).sort(byTime);
 const byDue = (a, b) => (a.due || '99').localeCompare(b.due || '99') || a.id - b.id;
@@ -109,8 +119,8 @@ function jobRow(j, d) {
   const st = jobState(j, d), t = tickOf(j, d), can = d === S.now.date && (own() || openShift()) && (own() || !j.user_id || j.user_id === S.me.id) && (!t || own() || t.user_id === S.me.id);
   const label = t ? `${t.late ? 'Done late' : 'Done'}, ${t12(t.time)}` : st === 'missed' ? (d < S.now.date ? 'Not done' : 'Overdue') : st === 'soon' ? (mins(j.due) === nowMin() ? 'Due now' : `${plural(mins(j.due) - nowMin(), 'minute')} left`) : null;
   const off = d < S.now.date || t ? '' : j.user_id ? (shiftsOn(j.user_id, d).length ? '' : `${who(j.user_id)} isn’t on the rota that day`) : S.shifts.some(s => s.user_id && !s.absent && s.date === d && forShift(j, s)) ? '' : 'Nobody is on the rota then';
-  return h`<div class="job ${st}"><button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!t}" ${can ? '' : 'disabled'}><i></i><span><strong>${j.title}</strong>${j.details ? h`<br><span class="more">${j.details}</span>` : ''}<br><span class="small soft">${j.due ? `By ${t12(j.due)}. ` : ''}${t && t.user_id !== j.user_id ? `Ticked by ${who(t.user_id)}` : jobWho(j)}${own() && j.repeat !== 'once' ? (j.repeat === 'weekly' ? `, every ${DAYS[dow(d)]}` : ', every day') : ''}</span>${own() && off ? h`<br><span class="small bad">${off}</span>` : ''}</span></button>
-    <div class="side">${label ? h`<span class="tag ${st === 'done' ? 'ok' : st === 'soon' ? 'wait' : 'bad'}">${label}</span>` : ''}${own() && d >= S.now.date ? h`<button class="link" data-form="job" data-id="${j.id}" data-date="${d}" aria-label="Edit ${j.title}">Edit</button>` : ''}</div></div>`;
+  return h`<div class="job ${st}"><button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!t}" ${can ? '' : 'disabled'}><i></i><span><strong>${j.title}</strong>${j.details ? h`<br><span class="more">${j.details}</span>` : ''}<br><span class="small soft">${j.due ? `By ${t12(j.due)}. ` : ''}${t?.user_id && t.user_id !== j.user_id ? `Ticked by ${who(t.user_id)}` : jobWho(j)}${own() && j.repeat !== 'once' ? (j.repeat === 'weekly' ? `, every ${DAYS[dow(d)]}` : ', every day') : ''}</span>${own() && off ? h`<br><span class="small bad">${off}</span>` : ''}</span></button>
+    <div class="side">${label ? h`<span class="tag ${st === 'done' ? 'ok' : st === 'soon' ? 'wait' : 'bad'}">${label}</span>` : ''}${own() && d >= S.now.date ? h`<button class="pencil" data-form="job" data-id="${j.id}" data-date="${d}" aria-label="Edit ${j.title}">${icon('edit')}</button>` : ''}</div></div>`;
 }
 const progress = (l, d) => h`<p class="small soft">${l.filter(j => tickOf(j, d)).length} of ${l.length} done</p>${segments(l, d)}`;
 function jobsPanel(d = S.now.date) {
@@ -121,8 +131,7 @@ function jobsPanel(d = S.now.date) {
 function boardPage() {
   const d = boardDay ?? S.now.date, l = jobsOn(d);
   const name = d === S.now.date ? 'Today' : d === addDays(S.now.date, 1) ? 'Tomorrow' : d === addDays(S.now.date, -1) ? 'Yesterday' : null;
-  return h`<div class="top"><h1>Jobs and notices</h1><div class="acts"><button class="btn" data-form="job" data-date="${d < S.now.date ? S.now.date : d}">Add a job</button><button class="btn line" data-form="notice">Post a notice</button></div></div>
-  <div class="week"><button data-board="-1" aria-label="Day before" ${d <= addDays(S.now.date, -34) ? 'disabled' : ''}>‹</button><div>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${name ? h`<br><span class="small soft">${name}</span>` : ''}</div><button data-board="1" aria-label="Day after" ${d >= addDays(S.now.date, 27) ? 'disabled' : ''}>›</button></div>
+  return h`${head('Jobs and notices', { acts: h`<button class="btn" data-form="job" data-date="${d < S.now.date ? S.now.date : d}">Add a job</button><button class="btn line" data-form="notice">Post a notice</button>`, nav: h`<div class="week"><button data-board="-1" aria-label="Day before" ${d <= addDays(S.now.date, -34) ? 'disabled' : ''}>${icon('left')}</button><div>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${name ? h`<br><span class="small soft">${name}</span>` : ''}</div><button data-board="1" aria-label="Day after" ${d >= addDays(S.now.date, 27) ? 'disabled' : ''}>${icon('right')}</button></div>` })}
   <div class="cols"><section class="panel"><h2>What needs doing</h2>${l.length ? h`${progress(l, d)}${l.map(j => jobRow(j, d))}` : h`<p>Nothing set for this day.</p>`}</section>
   <div>${shiftsPanel(d)}<section class="panel"><h2>Phone alerts</h2><p>${S.alerts.missed ? (S.alerts.grace ? `Sent ${plural(S.alerts.grace, 'minute')} after a missed deadline.` : 'Sent as soon as a deadline is missed.') : 'Off for missed jobs.'}</p><button class="link" data-page="alerts">Alert settings</button></section>${S.notices.length ? S.notices.map(noticePanel) : ''}</div></div>`;
 }
@@ -130,11 +139,11 @@ function boardPage() {
 function shiftsPanel(d) {
   const l = S.shifts.filter(s => s.date === d && s.user_id && !s.absent).sort(byTime), today = d === S.now.date;
   if (!l.length) return '';
-  return h`<section class="panel"><h2>${today ? 'Shifts today' : 'Shifts'}</h2>${l.map(s => {
+  return h`<section class="panel"><h2>${today ? 'Who’s on today' : 'Who was on'}</h2>${l.map(s => {
     const jobs = jobsOn(d).filter(j => forShift(j, s)), left = jobs.filter(j => !tickOf(j, d)), late = s.started ? mins(s.started) - mins(s.start) : 0, over = d < S.now.date || (today && S.now.time >= s.end);
-    const boss = S.staff.find(u => u.id === s.user_id)?.role === 'owner', [cls, label] = boss ? [null] : s.ended ? ['', `Finished ${t12(s.ended)}`] : s.started ? (over ? ['wait', 'Not signed out'] : ['ok', 'On shift']) : over ? ['bad', 'Never started'] : today && nowMin() > mins(s.start) + 5 ? ['bad', 'Not started'] : [null];
-    return h`<div class="onshift"><div class="row"><div><strong>${who(s.user_id)}</strong> <span class="tag ${s.area}">${AREAS[s.area]}</span><br><span class="small soft">${t12(s.start)} to ${t12(s.end)}${s.started ? `. Started ${t12(s.started)}${late > 5 ? `, ${late < 60 ? plural(late, 'minute') : hrs(late)} late` : ''}` : ''}</span></div>${label ? h`<span class="tag ${cls}">${label}</span>` : ''}</div>
-      ${jobs.length ? h`${segments(jobs, d)}<p class="small">${jobs.length - left.length} of ${plural(jobs.length, 'job')} done${left.length && (s.ended || over) ? h`. <span class="bad">Not done: ${left.map(j => j.title).join(', ')}</span>` : ''}</p>` : ''}${s.end_note ? h`<p class="said">${s.end_note}</p>` : ''}</div>`; })}</section>`;
+    const boss = S.staff.find(u => u.id === s.user_id)?.role === 'owner', [cls, label] = boss ? [null] : s.ended ? ['', `Finished ${t12(s.ended)}`] : s.started ? (over ? ['wait', 'Not signed out'] : ['ok', 'On shift']) : over ? ['bad', 'Never started'] : today && nowMin() > mins(s.start) + 5 ? ['bad', 'Not started'] : ['', today ? `From ${t12(s.start)}` : ''];
+    return h`<div class="onshift">${ava(s.user_id, s.area)}<div><div class="name"><strong>${who(s.user_id)}${s.private ? icon('lock') : ''}</strong>${label ? h`<span class="tag ${cls}">${label}</span>` : ''}</div><p class="small soft">${AREAS[s.area]}, ${t12(s.start)} to ${t12(s.end)}${late > 5 ? h`. <span class="bad">${late < 60 ? plural(late, 'minute') : hrs(late)} late</span>` : ''}</p>
+      ${jobs.length ? h`${segments(jobs, d)}<p class="small soft">${jobs.length - left.length} of ${plural(jobs.length, 'job')} done${left.length && (s.ended || over) ? h`. <span class="bad">Not done: ${left.map(j => j.title).join(', ')}</span>` : ''}</p>` : ''}${s.end_note ? h`<p class="said">${s.end_note}</p>` : ''}</div></div>`; })}</section>`;
 }
 
 /* ---------- the owner's assistant ---------- */
@@ -159,7 +168,7 @@ function askPage() {
   const say = (m, extra) => h`<div class="msg ${m.role}">${m.role === 'user' ? h`<p>${m.text}</p>` : rich(m.text)}${extra}</div>`;
   const todo = [['holiday', 'I’m going away'], ['sick', 'Someone’s off sick'], ['brief', 'What needs my attention?'], ['week', 'How is this week going?']];
   const more = ['Plan next week’s rota and share the hours out fairly', 'Write a friendly notice about keeping phones away on shift', 'What are we spending the most on this month?'];
-  return h`<div class="top"><h1>Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${p.call_me ? `, ${p.call_me}` : ''}</h1></div>
+  return h`${head(`Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${p.call_me ? `, ${p.call_me}` : ''}`)}
   <div class="askcols"><div>
     ${a.brief.length ? h`<details class="panel brief" ${a.chat.length || pending ? '' : 'open'}><summary><h2>Right now</h2><span class="tag bad">${a.brief.length}</span></summary>${a.brief.slice(0, 6).map(x => h`<button ${x.page ? h`data-page="${x.page}"` : h`data-tab="${x.tab}"`}><span>${x.text}</span>${chev}</button>`)}</details>` : h`<section class="panel"><p>Nothing needs you right now.</p></section>`}
     <div class="chat">${a.chat.map(m => say(m, m.plan_id && plan(m.plan_id) ? planCard(plan(m.plan_id)) : ''))}
@@ -190,7 +199,7 @@ function timeLeft(j) {
 function shiftScreen(s) {
   const d = S.now.date, all = jobsOn(d).filter(j => forShift(j, s)), left = all.filter(j => !tickOf(j, d)), did = all.filter(j => tickOf(j, d));
   const over = jobsOn(d).filter(j => !j.user_id && j.area === s.area && !tickOf(j, d) && !all.includes(j) && j.due && mins(j.due) <= mins(s.start)), [first, ...rest] = left;
-  const line = j => h`<button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!tickOf(j, d)}"><i></i><span><strong>${j.title}</strong>${j.details && !tickOf(j, d) ? h`<br>${j.details}` : ''}<br><span class="small ${jobState(j, d) === 'missed' ? 'bad' : 'soft'}">${tickOf(j, d) ? `Done ${t12(tickOf(j, d).time)}${tickOf(j, d).user_id !== S.me.id ? ` by ${who(tickOf(j, d).user_id)}` : ''}` : timeLeft(j)}</span></span></button>`;
+  const line = j => h`<button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!tickOf(j, d)}"><i></i><span><strong>${j.title}</strong>${j.details && !tickOf(j, d) ? h`<br>${j.details}` : ''}<br><span class="small ${jobState(j, d) === 'missed' ? 'bad' : 'soft'}">${tickOf(j, d) ? `Done ${t12(tickOf(j, d).time)}${tickOf(j, d).user_id && tickOf(j, d).user_id !== S.me.id ? ` by ${who(tickOf(j, d).user_id)}` : ''}` : timeLeft(j)}</span></span></button>`;
   return h`${demoBar()}<div class="shift"><div class="bartop"><span><strong>${S.me.name}</strong>, ${AREAS[s.area]} until ${t12(s.end)}</span><span class="small">Started ${t12(s.started)}</span></div>
     <h1>Put your phone away</h1><p class="lead">Get these jobs done. Only pick it up to tick one off or scan something.</p>
     ${all.length ? h`<p class="count"><strong>${did.length} of ${all.length}</strong> done</p>${segments(all, d)}` : ''}
@@ -243,7 +252,7 @@ function stockPage() {
   const wk = mondayOf(S.now.date), now = S.waste.filter(w => w.date >= wk), last = S.waste.filter(w => w.date >= addDays(wk, -7) && w.date < wk), cost = l => sum(l, w => (w.cost_pence || 0) * w.qty);
   const by = {}; for (const w of S.waste.filter(w => w.date >= addDays(S.now.date, -28))) { const k = by[w.name] ??= { name: w.name, qty: 0, cost: 0 }; k.qty += w.qty; k.cost += (w.cost_pence || 0) * w.qty; }
   const top = Object.values(by).sort((a, b) => b.cost - a.cost || b.qty - a.qty).slice(0, 5), blank = S.products.filter(p => p.cost_pence == null).length, checked = r => { const j = S.jobs.find(j => j.id === r.job_id); return !j || tickOf(j, j.date); }, fresh = S.recalls.filter(r => r.status === 'new'), doing = S.recalls.filter(r => r.status === 'job' && !checked(r)), rest = S.recalls.filter(r => !fresh.includes(r) && !doing.includes(r));
-  return h`<button class="btn" data-form="stock" style="margin-bottom:14px">Scan a barcode</button><div class="cols"><div>
+  return h`<div class="cols"><div>
     <section class="panel"><h2>Dates to check</h2>${S.dates.length ? S.dates.map(dateRow) : h`<p>Nothing on the list. Staff add dates by scanning while they’re on shift.</p>`}</section>
     <section class="panel"><h2>Thrown away</h2><dl class="figs"><div><dt>This week</dt><dd>${gbp(cost(now))}</dd></div><div><dt>Last week</dt><dd>${gbp(cost(last))}</dd></div></dl>${blank ? h`<p class="small soft">${plural(blank, 'product')} ${blank === 1 ? 'has' : 'have'} no cost set, so the real figure could be higher.</p>` : ''}
       ${top.length ? h`<h3 style="margin-top:14px">Most in the last four weeks</h3>${top.map(k => h`<div class="row"><div>${k.name}<br><span class="small soft">${k.qty} thrown away</span></div><span class="num">${k.cost ? gbp(k.cost) : 'No cost'}</span></div>`)}` : h`<p style="margin-top:8px">Nothing logged yet.</p>`}${S.waste.length ? h`<details class="fold"><summary>Everything logged</summary>${S.waste.slice(0, 60).map(wasteRow)}</details>` : ''}</section></div>
@@ -251,6 +260,8 @@ function stockPage() {
     <section class="panel"><h2>Products</h2>${S.products.length ? h`<p class="soft">Set what each one costs you, so waste shows in pounds.</p>${S.products.slice().sort((a, b) => (a.cost_pence != null) - (b.cost_pence != null)).slice(0, 200).map(p => h`<div class="row"><div>${p.name}${p.barcode ? h`<br><span class="small soft num">${p.barcode}</span>` : ''}</div><button class="link" data-form="product" data-id="${p.id}">${p.cost_pence == null ? 'Set cost' : gbp(p.cost_pence)}</button></div>`)}` : h`<p>Products are added the first time they’re scanned.</p>`}</section></div></div>`;
 }
 const stepper = (label, name, value, max, hint, min = 1) => h`<div class="step"><label for="step-${name}">${label}${hint && h`<span class="hint">${hint}</span>`}</label><div><button type="button" data-act="step" data-by="-1" aria-label="One fewer">−</button><input id="step-${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${value}" required><button type="button" data-act="step" data-by="1" aria-label="One more">+</button></div></div>`;
+// Uses the browser's secure random numbers.
+const newPass = () => easyPassword(n => { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= 4294967296 - 4294967296 % n); return a[0] % n; });
 const stopCamera = () => { camera?.stop(); camera = null; };
 async function lookup(v) {
   v = v.trim(); const code = goodBarcode(v);
@@ -271,35 +282,38 @@ function myToday() {
   const ready = now && (api.demo || nowMin() >= mins(now.start) - 30);
   const mates = next ? S.shifts.filter(s => s.date === next.date && s.user_id && s.user_id !== S.me.id).sort(byTime) : [];
   const label = next && (next.date === S.now.date ? 'Today' : next.date === addDays(S.now.date, 1) ? 'Tomorrow' : day(next.date));
-  return h`<div class="top"><h1>Hello ${S.me.name}</h1><p class="soft">${day(S.now.date)}</p></div>
+  return h`${head(`Hello ${S.me.name}`, { sub: fmt(S.now.date, { weekday: 'long', day: 'numeric', month: 'long' }) })}
   ${ended && !now ? h`<div class="panel row finished"><div>You finished at ${t12(ended.ended)}.</div>${api.demo || S.now.time < ended.end ? h`<button class="link" data-act="startShift" data-id="${ended.id}">Go back on shift</button>` : ''}</div>` : ''}
-  <div class="cols"><div>${next ? h`<section class="ticket ${next.area}"><h3>${label}, ${AREAS[next.area]}</h3><p class="when num">${t12(next.start)} to ${t12(next.end)}</p>
-    <p>${hrs(worked(next))} paid${next.break_min ? `, ${next.break_min} minute break` : ''}</p>${next.note && h`<p>${next.note}</p>`}${ready ? h`<button class="btn start" data-act="startShift" data-id="${now.id}">Start shift</button><p class="small" style="margin-top:10px">You’ll only see your jobs until you finish.</p>` : now ? h`<p style="margin-top:10px">You can start from ${t12(toTime(Math.max(0, mins(now.start) - 30)))}.</p>` : ''}</section>
-    ${next.date !== S.now.date ? jobsPanel() : ''}${jobsPanel(next.date)}</div><div><section class="panel"><h2>Who’s working that day</h2>${mates.length ? mates.map(s => h`<div class="row"><div>${who(s.user_id)}</div><span class="num">${t12(s.start)} to ${t12(s.end)}</span><span class="tag ${s.area}">${AREAS[s.area]}</span></div>`) : h`<p>Nobody else is on the rota that day.</p>`}</section>`
+  <div class="cols"><div>${next ? h`<section class="ticket ${next.area}"><p class="band">${label}<span>${AREAS[next.area]}</span></p><p class="when num">${t12(next.start)} to ${t12(next.end)}</p>
+    <p>${hrs(worked(next))} paid${next.break_min ? `, ${next.break_min} minute break` : ''}${next.private ? '. Only you and the owner can see this shift' : ''}</p>${next.note && h`<p>${next.note}</p>`}${ready ? h`<button class="btn start" data-act="startShift" data-id="${now.id}">Start shift</button><p class="small">You’ll only see your jobs until you finish.</p>` : now ? h`<p class="small">You can start from ${t12(toTime(Math.max(0, mins(now.start) - 30)))}.</p>` : ''}</section>
+    ${next.date !== S.now.date ? jobsPanel() : ''}${jobsPanel(next.date)}</div><div>${S.see === 'mine' ? '' : h`<section class="panel"><h2>${next.date === S.now.date ? 'On with you today' : `On with you ${label.toLowerCase() === 'tomorrow' ? 'tomorrow' : `on ${label}`}`}</h2>${mates.length ? mates.map(mateRow) : h`<p>Nobody else is down for that day yet.</p>`}</section>`}`
     : h`<section class="panel"><h2>No shifts coming up</h2><p>Your next shift will show here once the rota is published.</p></section>${jobsPanel()}</div><div>`}${coverPanel(true)}${noticePanel(S.notices[0])}</div></div>`;
 }
+const mateRow = s => h`<div class="row mate">${ava(s.user_id, s.area)}<div><strong>${who(s.user_id)}</strong><br><span class="small soft">${AREAS[s.area]}</span></div><span class="num">${t12(s.start)} to ${t12(s.end)}</span></div>`;
 function ownerToday() {
-  const d = S.now.date, warn = [];
-  for (const a in AREAS) for (const [x, y] of gaps(S.shifts.filter(s => s.date === d && s.area === a), openAt(a, d))) if (y > nowMin()) warn.push(`${AREAS[a]} has nobody on from ${t12(toTime(x))} to ${t12(toTime(y))} today.`);
-  for (const r of S.records) if (r.expiry_date && r.expiry_date <= addDays(d, 30) && S.staff.find(u => u.id === r.user_id)?.active) warn.push(`${who(r.user_id)}: ${r.title} ${r.expiry_date < d ? 'ran out on' : 'runs out on'} ${day(r.expiry_date)}.`);
+  const d = S.now.date, needs = [], add = (text, kind, go) => needs.push({ text, kind, go }), nice = l => l.length > 2 ? `${l.slice(0, 2).join(', ')} and ${l.length - 2} more` : l.join(' and ');
+  const TO = { rota: h`data-tab="rota"`, jobs: h`data-tab="board"`, requests: h`data-tab="requests"`, invoices: h`data-tab="money" data-sub="invoices"`, stock: h`data-page="stock"`, records: h`data-page="records"` };
+  for (const a in AREAS) for (const [x, y] of gaps(S.shifts.filter(s => s.date === d && s.area === a), openAt(a, d))) if (y > nowMin()) add(`${AREAS[a]} has nobody on from ${t12(toTime(x))} to ${t12(toTime(y))}`, 'bad', TO.rota);
   for (const j of jobsOn(d)) {
-    if (jobState(j, d) === 'missed') warn.push(`${j.title}: not ticked off by ${t12(j.due)}. ${j.user_id ? `${who(j.user_id)} was down to do it.` : `It was for ${jobWho(j).toLowerCase().replace('post office', 'Post Office')}.`}`);
-    else if (j.user_id && !tickOf(j, d) && !shiftsOn(j.user_id, d).length) warn.push(`${j.title} is down for ${who(j.user_id)}, who isn’t working today.`);
+    if (jobState(j, d) === 'missed') add(`${j.title}: not done by ${t12(j.due)}`, 'bad', TO.jobs);
+    else if (j.user_id && !tickOf(j, d) && !shiftsOn(j.user_id, d).length) add(`${j.title} is down for ${who(j.user_id)}, who isn’t working today`, 'soon', TO.jobs);
   }
+  const gone = S.dates.filter(x => x.date < d); if (gone.length) add(`Past the date: ${nice(gone.map(x => x.name))}`, 'bad', TO.stock);
   const n = pendingCount(), nw = addDays(mondayOf(d), 7), till = S.takings[0], late = S.invoices.filter(i => !i.paid && i.due_date && i.due_date <= addDays(d, 7)), recalls = S.recalls.filter(r => r.status === 'new');
-  if (late.length) warn.push(`${plural(late.length, 'invoice')} to pay by ${day(addDays(d, 7))}, ${gbp(late.reduce((n, i) => n + i.total, 0))} in total.`);
-  if (!S.published.includes(nw)) warn.push('Next week’s rota has not been published.');
-  const gone = S.dates.filter(x => x.date < d); if (gone.length) warn.push(`Past the date and still on the list: ${gone.map(x => x.name).join(', ')}.`);
-  return h`<div class="top"><h1>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1></div>
-  ${warn.length ? h`<ul class="warn">${warn.map(w => h`<li>${w}</li>`)}</ul>` : ''}
-  <div class="cols"><div>${shiftsPanel(d) || h`<section class="panel"><h2>Shifts today</h2><p>Nobody is on the rota today.</p></section>`}
-    <section class="panel"><h2>Waiting for you</h2>${n ? h`<p>${plural(n, 'request')} from staff.</p><button class="btn" data-tab="requests" style="margin-top:12px">Look at requests</button>` : h`<p>No requests from staff.</p><button class="link" data-tab="requests">See or add time off</button>`}${recalls.length ? h`<div class="row" style="margin-top:12px;padding-bottom:0"><div>${plural(recalls.length, 'food recall')} to look at${recalls.some(r => r.match) ? '. You may sell one of them' : ''}</div><button class="link" data-page="stock">Look</button></div>` : ''}</section>
+  if (n) add(`${plural(n, 'request')} from staff`, 'soon', TO.requests);
+  if (!S.published.includes(nw)) add('Next week’s rota isn’t published', 'soon', TO.rota);
+  if (late.length) add(`${plural(late.length, 'invoice')} to pay by ${day(addDays(d, 7))}, ${gbp(late.reduce((n, i) => n + i.total, 0))}`, 'soon', TO.invoices);
+  for (const r of S.records) if (r.expiry_date && r.expiry_date <= addDays(d, 30) && S.staff.find(u => u.id === r.user_id)?.active) add(`${who(r.user_id)}’s ${r.title.toLowerCase()} ${r.expiry_date < d ? 'ran out' : 'runs out'} ${day(r.expiry_date)}`, 'soon', TO.records);
+  if (recalls.length) add(`${plural(recalls.length, 'food recall')} to look at${recalls.some(r => r.match) ? '. You may sell one of them' : ''}`, '', TO.stock);
+  return h`${head(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }), { acts: h`<button class="btn" data-form="shift" data-date="${d}" data-area="shop">Add a shift</button><button class="btn line" data-form="job" data-date="${d}">Add a job</button>` })}
+  <div class="cols"><div>${needs.length ? h`<section class="panel"><h2>Needs you</h2>${needs.map(x => h`<button class="need ${x.kind}" ${x.go}><i></i><span>${x.text}</span>${chev}</button>`)}</section>` : h`<section class="panel"><h2>Nothing needs you</h2><p>No requests, missed jobs or bills due this week.</p></section>`}
+    ${shiftsPanel(d) || h`<section class="panel"><h2>Who’s on today</h2><p>Nobody is on the rota today.</p></section>`}
     <section class="panel"><h2>Last takings</h2>${till ? tillRow(till) : h`<p>No takings yet.</p>`}<button class="btn line" data-form="takings" style="margin-top:8px">Add takings</button></section></div>
   <div>${jobsPanel()}${weatherPanel()}${noticePanel(S.notices[0])}</div></div>`;
 }
 
 /* ---------- rota ---------- */
-const weekBar = () => h`<div class="week"><button data-week="-7" aria-label="Week before">‹</button><div>${fmt(S.week, { day: 'numeric', month: 'short' })} to ${fmt(addDays(S.week, 6), { day: 'numeric', month: 'short' })}${S.week === mondayOf(S.now.date) ? h`<br><span class="small soft">This week</span>` : ''}</div><button data-week="7" aria-label="Week after">›</button></div>`;
+const weekBar = () => h`<div class="week"><button data-week="-7" aria-label="Week before">${icon('left')}</button><div>${fmt(S.week, { day: 'numeric', month: 'short' })} to ${fmt(addDays(S.week, 6), { day: 'numeric', month: 'short' })}${S.week === mondayOf(S.now.date) ? h`<br><span class="small">This week</span>` : ''}</div><button data-week="7" aria-label="Week after">${icon('right')}</button></div>`;
 function counter(d, a) {
   const open = openAt(a, d), list = S.shifts.filter(s => s.date === d && s.area === a).sort(byTime);
   const all = [...S.hours.shop, ...S.hours.po].filter(Boolean), dayShifts = S.shifts.filter(s => s.date === d);
@@ -307,36 +321,53 @@ function counter(d, a) {
   const hi = Math.ceil(Math.max(...all.map(o => mins(o[1])), ...dayShifts.map(s => mins(s.end)), lo + 60) / 60) * 60;
   const pc = m => (m - lo) / (hi - lo) * 100, pos = (x, y) => h`style="margin-left:${pc(x)}%;width:${pc(y) - pc(x)}%"`;
   const ticks = []; for (let m = Math.ceil(lo / 180) * 180; m < hi; m += 180) ticks.push(m);
-  return h`<section class="counter ${a}"><header><h3>${AREAS[a]} <span style="font-weight:600">${open ? `${t12(open[0])} to ${t12(open[1])}` : 'closed'}</span></h3>${own() ? h`<button data-form="shift" data-date="${d}" data-area="${a}">Add shift</button>` : ''}</header>
+  return h`<section class="counter ${a}"><header><h3>${AREAS[a]} <span style="font-weight:600">${open ? `${t12(open[0])} to ${t12(open[1])}` : 'closed'}</span></h3>${own() ? h`<button data-form="shift" data-date="${d}" data-area="${a}">${icon('plus')}Add</button>` : ''}</header>
   ${list.length || open ? h`<div class="track">${ticks.map(m => h`<span class="hr" style="left:${pc(m)}%">${t12(toTime(m))}</span>`)}
     ${list.map(s => { const wide = pc(mins(s.end)) - pc(mins(s.start)) > 30;
-      return h`<button class="bar ${s.user_id ? '' : 'open'} ${s.user_id === S.me.id ? 'me' : ''} ${s.absent ? 'absent' : ''}" data-form="${own() ? 'shift' : 'view'}" data-id="${s.id}" aria-label="${s.user_id ? who(s.user_id) : 'Needs cover'}, ${s.start} to ${s.end}" ${pos(mins(s.start), mins(s.end))}><b>${s.user_id ? who(s.user_id) : 'Cover'}</b><span class="num">${wide ? `${t12(s.start)} to ${t12(s.end)}` : `${t12(s.start).replace(/[ap]m/, '')}–${t12(s.end).replace(/[ap]m/, '')}`}</span></button>`; })}
+      return h`<button class="bar ${s.user_id ? '' : 'open'} ${s.user_id === S.me.id ? 'me' : ''} ${s.absent ? 'absent' : ''}" data-form="${own() ? 'shift' : 'view'}" data-id="${s.id}" aria-label="${s.user_id ? who(s.user_id) : 'Needs cover'}, ${s.start} to ${s.end}" ${pos(mins(s.start), mins(s.end))}><b>${s.user_id ? who(s.user_id) : 'Cover'}${s.private && own() ? icon('lock') : ''}</b><span class="num">${wide ? `${t12(s.start)} to ${t12(s.end)}` : `${t12(s.start).replace(/[ap]m/, '')}–${t12(s.end).replace(/[ap]m/, '')}`}</span></button>`; })}
     ${gaps(list, open).map(([x, y]) => h`<div class="gap" ${pos(x, y)} title="Nobody on from ${toTime(x)} to ${toTime(y)}">${pc(y) - pc(x) > 24 ? 'Nobody on' : ''}</div>`)}</div>` : h`<p class="none soft">Closed, and nobody is on the rota.</p>`}</section>`;
 }
 function rota() {
   const pub = S.published.includes(S.week), days = weekDays(S.week), any = S.shifts.some(s => inWeek(s.date));
   const warn = own() ? restWarnings(S.shifts, S.week).map(w => w.kind === 'long' ? `${who(w.user_id)} is down for ${hrs(w.mins)} this week, which is over 48.` : `${who(w.user_id)} only has ${hrs(w.mins)} off before ${day(w.date)}. The usual minimum is 11.`) : [];
   const mine = S.shifts.filter(s => s.user_id === S.me.id && inWeek(s.date)).sort(byTime);
-  return h`<div class="top"><h1>Rota</h1>${own() ? h`<span class="tag ${pub ? 'ok' : 'wait'}">${pub ? 'Published' : 'Draft, staff can’t see it'}</span>`
-    : h`<div class="seg"><button data-act="mine" data-on="" aria-pressed="${!mineOnly}">Everyone</button><button data-act="mine" data-on="1" aria-pressed="${mineOnly}">Just me</button></div>`}</div>
-  ${weekBar()}
-  ${own() ? h`<div class="tools"><button class="btn" data-act="publish">${pub ? 'Hide from staff' : 'Publish week'}</button>${any ? '' : h`<button class="btn line" data-act="copyWeek">Copy last week</button>`}</div>` : h`<div class="tools"><button class="btn line" data-form="calendar">Put my shifts in my calendar</button></div>`}
-  ${warn.length ? h`<ul class="warn">${warn.map(w => h`<li>${w}</li>`)}</ul>` : ''}
-  ${!own() && !pub ? h`<section class="panel"><h2>Not published yet</h2><p>This week will show here when the rota is ready.</p></section>`
-  : mineOnly && !own() ? h`<section class="panel">${mine.length ? h`${mine.map(shiftRow)}<div class="row"><strong>Paid hours</strong><strong class="num">${hrs(total(mine))}</strong></div>` : h`<p>You have no shifts this week.</p>`}</section>`
-  : h`<div class="days">${days.map(d => h`<button data-day="${d}" class="${d === S.now.date ? 'today' : ''}" aria-pressed="${d === picked}" aria-label="${day(d)}">${DAYS[dow(d)].slice(0, 3)}<strong>${+d.slice(8)}</strong>${own() && Object.keys(AREAS).some(a => gaps(S.shifts.filter(s => s.date === d && s.area === a), openAt(a, d)).length) ? h`<i title="Has gaps"></i>` : ''}</button>`)}</div>
-    ${weekGrid(days)}<h2 class="wide" style="margin:22px 0 10px">${fmt(picked, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${offOn(picked)}<div class="cols">${counter(picked, 'shop')}${counter(picked, 'po')}</div>`}`;
+  // Staff get their own week. The owner, or staff who are allowed to see everything, get the full rota.
+  if (!own() && (S.see !== 'all' || mineOnly)) return h`${head('Your week', { acts: h`${S.see === 'all' ? viewSeg() : ''}<button class="btn line" data-form="calendar">Add to my calendar</button>`, nav: weekBar() })}${pub ? myWeek(days) : notYet}`;
+  return h`${head('Rota', { sub: own() ? (pub ? 'Published. Staff can see their shifts.' : 'Draft. Staff can’t see this week yet.') : '', acts: own() ? h`<button class="btn" data-form="shift" data-date="${picked}" data-area="shop">Add a shift</button>${any ? '' : h`<button class="btn line" data-act="copyWeek">Copy last week</button>`}<button class="btn line" data-act="publish">${pub ? 'Hide from staff' : 'Publish week'}</button>` : viewSeg(), nav: weekBar() })}
+  ${warn.length ? h`<section class="panel">${warn.map(w => h`<div class="need soon"><i></i><span>${w}</span></div>`)}</section>` : ''}
+  ${!own() && !pub ? notYet : h`<div class="days">${days.map(d => h`<button data-day="${d}" class="${d === S.now.date ? 'today' : ''}" aria-pressed="${d === picked}" aria-label="${day(d)}">${DAYS[dow(d)].slice(0, 3)}<strong>${+d.slice(8)}</strong>${own() && Object.keys(AREAS).some(a => gaps(S.shifts.filter(s => s.date === d && s.area === a), openAt(a, d)).length) ? h`<i title="Has gaps"></i>` : ''}</button>`)}</div>
+    ${weekGrid(days)}<h2 class="wide dayname">${fmt(picked, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${offOn(picked)}<div class="cols">${counter(picked, 'shop')}${counter(picked, 'po')}</div>
+    ${own() ? h`<p class="seen">${icon('eye')}<span>${SEE[S.see][1]} <button class="link" data-page="privacy">Change this</button></span></p>` : ''}`}`;
+}
+const notYet = h`<section class="panel"><h2>Not published yet</h2><p>This week will show here when the rota is ready.</p></section>`;
+const viewSeg = () => h`<div class="seg"><button data-act="mine" data-on="" aria-pressed="${!mineOnly}">Everyone</button><button data-act="mine" data-on="1" aria-pressed="${mineOnly}">Just me</button></div>`;
+const SEE = {
+  day: ['Only on days they’re working', 'Staff only see who else is on for days they’re working.'],
+  mine: ['Never', 'Staff only ever see their own shifts.'],
+  all: ['Always', 'Staff can see the whole rota.'],
+};
+// Day by day: your shift and who you're with. On other days, just any shifts that need someone.
+function myWeek(days) {
+  const l = S.shifts.filter(s => s.user_id === S.me.id && inWeek(s.date)), any = days.some(d => toTake(d).length);
+  return h`<section class="panel weeklist">${days.map(d => {
+    const mine = shiftsOn(S.me.id, d), mates = mine.length ? S.shifts.filter(s => s.date === d && s.user_id && s.user_id !== S.me.id).sort(byTime) : [], need = toTake(d), sp = special(d), shut = !openAt('shop', d) && !openAt('po', d);
+    return h`<div class="dayrow ${mine.length ? 'on' : ''} ${d === S.now.date ? 'today' : ''}"><div class="date"><span>${DAYS[dow(d)].slice(0, 3)}</span><strong>${+d.slice(8)}</strong></div><div>
+      ${mine.map(s => h`<button class="myshift ${s.area}" data-form="view" data-id="${s.id}"><strong class="num">${t12(s.start)} to ${t12(s.end)}</strong><span>${AREAS[s.area]}${s.private ? h`${icon('lock')}Only you and the owner see this` : ''}</span></button>`)}
+      ${mates.length ? h`<ul class="mates">${mates.map(s => h`<li>${ava(s.user_id, s.area)}<span>${who(s.user_id)}</span><span class="small soft num">${t12(s.start)} to ${t12(s.end)}</span></li>`)}</ul>` : ''}
+      ${mine.length ? '' : h`<p class="soft">${sp ? `${sp.label}. ` : ''}${shut ? 'Closed' : 'Not working'}</p>`}${need.filter(x => !x.why || !mine.length).map(x => h`<div class="needs">${takeRow(x)}</div>`)}</div></div>`; })}
+    <div class="row total"><strong>Paid hours</strong><strong class="num">${hrs(total(l))}</strong></div></section>
+    ${S.see === 'all' ? '' : h`<p class="seen">${icon('eye')}<span>${S.see === 'day' ? `You see who’s on for days you’re working.${any ? ' Take a shift and you’ll see who’s on once the owner says yes.' : ''}` : 'You only see your own shifts here.'}</span></p>`}`;
 }
 // The whole week at once, for laptops. Phones get the day buttons instead.
 function weekGrid(days) {
   const people = S.staff.filter(u => S.shifts.some(s => s.user_id === u.id && inWeek(s.date)) || (own() && u.active)).sort((a, b) => (b.id === S.me.id && !own()) - (a.id === S.me.id && !own()) || a.name.localeCompare(b.name));
-  const chip = s => h`<button class="chip ${s.area} ${s.user_id ? '' : 'open'} ${s.absent ? 'absent' : ''}" data-form="${own() ? 'shift' : 'view'}" data-id="${s.id}" title="${AREAS[s.area]}">${t12(s.start)}–<wbr>${t12(s.end)}</button>`;
+  const chip = s => h`<button class="chip ${s.area} ${s.user_id ? '' : 'open'} ${s.absent ? 'absent' : ''}" data-form="${own() ? 'shift' : 'view'}" data-id="${s.id}" title="${AREAS[s.area]}${s.private ? ', private' : ''}">${t12(s.start)}–<wbr>${t12(s.end)}${s.private && own() ? icon('lock') : ''}</button>`;
   const cells = id => days.map(d => { const l = S.shifts.filter(s => s.user_id === id && s.date === d).sort(byTime), off = own() && id && S.timeoff.find(t => t.user_id === id && t.status === 'approved' && t.from_date <= d && t.to_date >= d);
     return h`<td class="${d === picked ? 'on' : ''}">${l.map(chip)}${off ? h`<span class="tag">${off.kind}</span>` : own() && !l.length ? h`<button class="add" data-form="shift" data-date="${d}" data-area="shop" data-user="${id ?? ''}" aria-label="Add shift, ${id ? who(id) : 'needs cover'}, ${day(d)}">+</button>` : ''}</td>`; });
   const cover = S.shifts.some(s => !s.user_id && inWeek(s.date));
   return h`<table class="grid wide"><thead><tr><th scope="col"><span class="chip shop">Shop</span> <span class="chip po">Post Office</span></th>${days.map(d => { const gap = own() && Object.keys(AREAS).some(a => gaps(S.shifts.filter(s => s.date === d && s.area === a), openAt(a, d)).length);
     return h`<th scope="col"><button data-day="${d}" aria-pressed="${d === picked}">${fmt(d, { weekday: 'short' })} ${+d.slice(8)}${d === S.now.date ? h`<span class="small"> today</span>` : ''}${special(d) ? h`<br><span class="small">${special(d).label}</span>` : ''}${gap ? h`<br><span class="small" style="color:var(--post-dark)">Has gaps</span>` : ''}</button></th>`; })}</tr></thead><tbody>
-    ${cover ? h`<tr><th scope="row">Needs cover</th>${cells(null)}</tr>` : ''}${people.map(u => h`<tr class="${u.id === S.me.id && !own() ? 'mine' : ''}"><th scope="row">${u.name}<br><span class="small soft num">${hrs(total(S.shifts.filter(s => s.user_id === u.id && inWeek(s.date))))}</span></th>${cells(u.id)}</tr>`)}</tbody></table>`;
+    ${cover ? h`<tr><th scope="row">Needs cover</th>${cells(null)}</tr>` : ''}${people.map(u => h`<tr class="${u.id === S.me.id && !own() ? 'mine' : ''}"><th scope="row"><strong>${u.name}</strong><br><span class="small soft num">${hrs(total(S.shifts.filter(s => s.user_id === u.id && inWeek(s.date))))}</span></th>${cells(u.id)}</tr>`)}</tbody></table>`;
 }
 const offOn = d => { const sp = special(d), l = own() ? S.timeoff.filter(t => t.status === 'approved' && t.from_date <= d && t.to_date >= d) : []; return h`${sp ? h`<p style="margin-bottom:12px"><span class="tag wait">${sp.label}</span> Special opening hours</p>` : ''}${l.length ? h`<p style="margin-bottom:12px"><strong>Off:</strong> ${l.map(t => who(t.user_id)).join(', ')}</p>` : ''}`; };
 const shiftRow = s => h`<div class="row"><div><strong>${day(s.date)}</strong><br><span class="num">${t12(s.start)} to ${t12(s.end)}</span></div><span class="tag ${s.area}">${AREAS[s.area]}</span>${s.date + s.start > S.now.date + S.now.time && !S.swaps.some(w => w.shift_id === s.id) ? h`<button class="link" data-act="offerShift" data-shift="${s.id}">Offer it</button>` : ''}</div>`;
@@ -353,16 +384,16 @@ const leavePanel = u => { const l = leave(u); return l.all == null ? h`<p class=
 const shiftText = s => `${day(s.date)}, ${t12(s.start)} to ${t12(s.end)}, ${AREAS[s.area]}`;
 function requests() {
   const wait = S.timeoff.filter(t => t.status === 'pending'), taken = S.swaps.filter(w => w.status === 'taken');
-  if (own()) return h`<div class="top"><h1>Time off and swaps</h1><button class="btn" data-form="timeoff">Add time off</button></div><div class="cols"><div>
+  if (own()) return h`${head('Time off and swaps', { acts: h`<button class="btn" data-form="timeoff">Add time off</button>` })}<div class="cols"><div>
     <section class="panel"><h2>Time off</h2>${wait.length ? wait.map(t => h`<div class="row" style="flex-wrap:wrap"><div style="flex-basis:100%"><strong>${who(t.user_id)}</strong>, ${t.kind.toLowerCase()}${t.days ? `, ${plural(t.days, 'day')}` : ''}<br>${range(t.from_date, t.to_date)}${t.reason && h`<br><span class="soft">${t.reason}</span>`}${clash(t)}</div><div class="acts"><button class="btn" data-form="approveOff" data-id="${t.id}">Approve</button><button class="btn line" data-act="decideTimeOff" data-id="${t.id}">Decline</button></div></div>`) : h`<p>Nothing waiting.</p>`}</section>
     <section class="panel"><h2>Shift swaps</h2>${taken.length ? taken.map(w => h`<div class="row" style="flex-wrap:wrap"><div style="flex-basis:100%"><strong>${who(w.to_user)}</strong> wants to ${w.from_user ? `take ${who(w.from_user)}’s shift` : 'cover this shift'}<br>${shiftText(shiftOf(w.shift_id))}</div><div class="acts"><button class="btn" data-act="decideSwap" data-id="${w.id}" data-ok="1">Approve</button><button class="btn line" data-act="decideSwap" data-id="${w.id}">Decline</button></div></div>`) : h`<p>Nothing waiting.</p>`}</section></div>
     <section class="panel"><h2>Coming up</h2>${(l => l.length ? l.map(t => h`<div class="row"><div><strong>${who(t.user_id)}</strong><br>${range(t.from_date, t.to_date)}, ${t.kind.toLowerCase()}</div><button class="link" data-act="cancelStaffTimeOff" data-id="${t.id}" data-sure="Tap to confirm">Cancel</button></div>`) : h`<p>No approved time off coming up.</p>`)(S.timeoff.filter(t => t.status === 'approved' && t.to_date >= S.now.date).sort((a, b) => a.from_date.localeCompare(b.from_date)))}</section></div>`;
   const my = S.swaps.filter(w => w.from_user === S.me.id || w.to_user === S.me.id);
-  return h`<div class="top"><h1>Time off and cover</h1><button class="btn" data-form="timeoff">Ask for time off</button></div><div class="cols"><div>
+  return h`${head('Time off and cover', { acts: h`<button class="btn" data-form="timeoff">Ask for time off</button>` })}<div class="cols"><div>
     <section class="panel"><h2>Holiday</h2>${leavePanel(S.me)}</section>
     <section class="panel"><h2>Your requests</h2>${S.timeoff.length ? S.timeoff.slice().reverse().slice(0, 12).map(t => h`<div class="row"><div><strong>${range(t.from_date, t.to_date)}</strong><br>${t.kind}${t.days ? `, ${plural(t.days, 'day')}` : ''}</div>${tag(t.status)}${t.status === 'pending' || (t.status === 'approved' && t.from_date > S.now.date) ? h`<button class="link" data-form="cancelOff" data-id="${t.id}">Cancel</button>` : ''}</div>`) : h`<p>You haven’t asked for any time off.</p>`}</section></div><div>
     ${coverPanel()}
-    ${my.length ? h`<section class="panel"><h2>Your swaps</h2>${my.map(w => h`<div class="row"><div>${shiftText(shiftOf(w.shift_id))}<br><span class="soft">${w.status === 'open' ? 'Nobody has taken it yet, so it’s still yours' : w.to_user === S.me.id ? 'Waiting for the owner to approve' : `${who(w.to_user)} wants it. Waiting for the owner`}</span></div><button class="link" data-act="cancelOffer" data-id="${w.id}">Withdraw</button></div>`)}</section>` : ''}</div></div>`;
+    ${my.length ? h`<section class="panel"><h2>Your swaps</h2>${my.map(w => h`<div class="row"><div>${shiftText(shiftOf(w.shift_id))}<br><span class="soft">${w.status === 'open' ? 'Nobody has taken it yet, so it’s still yours' : w.to_user === S.me.id ? 'Waiting for the owner to approve' : `${w.to_user ? who(w.to_user) : 'Someone'} wants it. Waiting for the owner`}</span></div><button class="link" data-act="cancelOffer" data-id="${w.id}">Withdraw</button></div>`)}</section>` : ''}</div></div>`;
 }
 const clash = t => { const n = S.shifts.filter(s => s.user_id === t.user_id && s.date >= t.from_date && s.date <= t.to_date).length; return n ? h`<br><strong>${plural(n, 'shift')} would need cover</strong>` : ''; };
 
@@ -370,17 +401,16 @@ const clash = t => { const n = S.shifts.filter(s => s.user_id === t.user_id && s
 const done = s => s.date + s.end <= S.now.date + S.now.time;
 function myHours() {
   const l = S.shifts.filter(s => s.user_id === S.me.id && inWeek(s.date)).sort(byTime), past = l.filter(done), ok = S.signoffs.some(x => x.week === S.week);
-  return h`<div class="top"><h1>Your hours</h1>${ok ? h`<span class="tag ok">Approved</span>` : ''}</div>${weekBar()}<section class="panel"><dl class="figs"><div><dt>Worked</dt><dd>${hrs(total(past))}</dd></div><div><dt>Still to do</dt><dd>${hrs(total(l) - total(past))}</dd></div></dl>
+  return h`${head('Your hours', { sub: ok ? 'Approved by the owner.' : '', nav: weekBar() })}<section class="panel"><dl class="figs"><div><dt>Worked</dt><dd>${hrs(total(past))}</dd></div><div><dt>Still to do</dt><dd>${hrs(total(l) - total(past))}</dd></div></dl>
   ${l.length ? l.map(s => h`<div class="row"><div><strong>${day(s.date)}</strong><br>${t12(s.start)} to ${t12(s.end)}, ${AREAS[s.area]}</div>${s.absent ? h`<span class="tag bad">Not worked</span>` : h`<span class="num">${hrs(worked(s))}</span>`}</div>`) : h`<p>No shifts this week.</p>`}</section><p class="soft">Hours come from the rota, less breaks. If something is wrong, tell the owner so it can be corrected.</p>`;
 }
 function hoursRows() {
   return S.staff.map(u => { const l = S.shifts.filter(s => s.user_id === u.id && inWeek(s.date)).sort(byTime), so = S.signoffs.find(x => x.user_id === u.id && x.week === S.week), m = so ? so.mins : total(l), rate = so ? so.rate_pence : u.rate_pence;
     return { u, l, so, m, rate, pay: rate == null ? null : Math.round(m * rate / 60) }; }).filter(r => r.l.length);
 }
-function ownerHours() {
+function wagesView() {
   const rows = hoursRows(), ended = addDays(S.week, 6) < S.now.date;
-  return h`<div class="top"><h1>Wages</h1><button class="btn line" data-act="csv">${api.demo ? 'Copy for spreadsheet' : 'Download for payroll'}</button></div>${weekBar()}
-  <section class="panel"><dl class="figs"><div><dt>Paid hours</dt><dd>${hrs(rows.reduce((n, r) => n + r.m, 0))}</dd></div><div><dt>Wages before tax</dt><dd>${gbp(rows.reduce((n, r) => n + (r.pay || 0), 0))}</dd></div></dl><p class="small soft">An estimate: hours times hourly rate. It leaves out holiday pay, tax and National Insurance.${rows.some(r => r.pay == null) ? ' Some staff have no rate set.' : ''}</p></section>
+  return h`  <section class="panel"><dl class="figs"><div><dt>Paid hours</dt><dd>${hrs(rows.reduce((n, r) => n + r.m, 0))}</dd></div><div><dt>Wages before tax</dt><dd>${gbp(rows.reduce((n, r) => n + (r.pay || 0), 0))}</dd></div></dl><p class="small soft">An estimate: hours times hourly rate. It leaves out holiday pay, tax and National Insurance.${rows.some(r => r.pay == null) ? ' Some staff have no rate set.' : ''}</p></section>
   <section class="panel">${rows.length ? rows.map(r => h`<div class="row" style="flex-wrap:wrap"><div><strong>${r.u.name}</strong><br><button class="link small" data-act="expand" data-id="${r.u.id}" aria-expanded="${hoursView === r.u.id}">${plural(r.l.length, 'shift')}</button></div><div class="num" style="text-align:right"><strong>${hrs(r.m)}</strong><br>${r.pay == null ? 'No rate' : gbp(r.pay)}</div>${r.so ? h`<span class="tag ok">Approved</span>` : ended ? h`<button class="btn line" data-act="approveHours" data-user="${r.u.id}">Approve</button>` : h`<span class="tag">In progress</span>`}
     ${hoursView === r.u.id ? h`<div style="flex-basis:100%">${r.l.map(s => h`<div class="row"><div>${day(s.date)}, ${t12(s.start)} to ${t12(s.end)}${s.absent ? h` <span class="tag bad">Not worked</span>` : ''}</div><button class="link" data-form="shift" data-id="${s.id}">Correct</button></div>`)}</div>` : ''}</div>`) : h`<p>No shifts this week.</p>`}</section>`;
 }
@@ -394,13 +424,15 @@ function csv() {
 /* ---------- money ---------- */
 const sum = (l, f) => l.reduce((n, x) => n + f(x), 0);
 function money() {
-  return h`<div class="top"><h1>Money</h1><div class="seg"><button data-money="takings" aria-pressed="${moneyTab === 'takings'}">Takings</button><button data-money="invoices" aria-pressed="${moneyTab === 'invoices'}">Invoices</button></div></div>${moneyTab === 'takings' ? takingsView() : invoicesView()}`;
+  const tabs = [['takings', 'Takings'], ['invoices', 'Invoices'], ['wages', 'Wages']];
+  return h`${head('Money', { acts: { takings: h`<button class="btn" data-form="takings">Add takings</button>`, invoices: h`<button class="btn" data-form="scan">Scan an invoice</button>`, wages: h`<button class="btn line" data-act="csv">${api.demo ? 'Copy for spreadsheet' : 'Download for payroll'}</button>` }[moneyTab], nav: moneyTab === 'invoices' ? '' : weekBar() })}
+  <div class="seg tabseg">${tabs.map(([k, l]) => h`<button data-money="${k}" aria-pressed="${moneyTab === k}">${l}</button>`)}</div>${{ takings: takingsView, invoices: invoicesView, wages: wagesView }[moneyTab]()}`;
 }
 function takingsView() {
   const l = S.takings.filter(t => inWeek(t.date)), inv = S.invoices.filter(i => inWeek(i.date)), pay = sum(hoursRows(), r => r.pay || 0);
   const lines = [['Shop sales', t => t.sales], ['Lottery', t => t.lottery], ['Scratchcards', t => t.scratch], ['PayPoint', t => t.paypoint]];
-  return h`${weekBar()}<div class="tools"><button class="btn" data-form="takings">Add takings</button></div><div class="cols"><div>
-  <section class="panel"><dl class="figs"><div><dt>Taken</dt><dd>${gbp(sum(l, takenIn))}</dd></div><div><dt><i class="key cash"></i>Cash</dt><dd>${gbp(sum(l, cashTaken))}</dd></div><div><dt><i class="key card"></i>Card</dt><dd>${gbp(sum(l, t => t.card))}</dd></div></dl>
+  return h`<div class="cols"><div>
+  <section class="panel"><dl class="figs"><div><dt>Taken</dt><dd>${gbp(sum(l, takenIn))}</dd></div><div><dt><i class="dot-cash"></i>Cash</dt><dd>${gbp(sum(l, cashTaken))}</dd></div><div><dt><i class="dot-card"></i>Card</dt><dd>${gbp(sum(l, t => t.card))}</dd></div></dl>
     ${lines.map(([n, f]) => h`<div class="row"><div>${n}</div><span class="num">${gbp(sum(l, f))}</span></div>`)}<div class="row"><div>Prizes paid out</div><span class="num">${gbp(-sum(l, t => t.prizes))}</span></div></section>
   <section class="panel"><h2>Going out this week</h2><div class="row"><div>Wages before tax</div><span class="num">${gbp(pay)}</span></div><div class="row"><div>${plural(inv.length, 'invoice')}</div><span class="num">${gbp(sum(inv, i => i.total))}</span></div><p class="small soft">Lottery and PayPoint money mostly belongs to them, so it isn’t shop income.</p></section></div>
   <section class="panel"><h2>Day by day</h2>${l.length ? l.map(tillRow) : h`<p>No takings for this week.</p>`}</section></div>`;
@@ -410,8 +442,7 @@ const invoiceRow = i => { const late = !i.paid && i.due_date && i.due_date < S.n
 function invoicesView() {
   const owed = S.invoices.filter(i => !i.paid).sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9')), month = S.now.date.slice(0, 7), by = {};
   for (const i of S.invoices) if (i.date.startsWith(month)) by[i.supplier] = (by[i.supplier] || 0) + i.total;
-  return h`<div class="tools"><button class="btn" data-form="scan">Scan an invoice</button></div>
-  <form class="panel" data-form-act="findInvoices"><label style="margin:0">Search invoices<span class="hint">Supplier, invoice number or a product on the invoice.</span></label><div style="display:flex;gap:8px"><input name="q" type="search" value="${query}" aria-label="Search invoices" required><button class="btn" style="margin-top:4px">Search</button></div><p class="err" role="alert"></p>
+  return h`  <form class="panel" data-form-act="findInvoices"><label style="margin:0">Search invoices<span class="hint">Supplier, invoice number or a product on the invoice.</span></label><div style="display:flex;gap:8px"><input name="q" type="search" value="${query}" aria-label="Search invoices" required><button class="btn" style="margin-top:4px">Search</button></div><p class="err" role="alert"></p>
   ${found ? h`<div style="margin-top:12px">${found.length ? found.map(invoiceRow) : h`<p>Nothing found for “${query}”.</p>`}<button type="button" class="link" data-act="clearFind">Clear search</button></div>` : ''}</form>
   <div class="cols"><section class="panel"><h2>To pay: ${gbp(sum(owed, i => i.total))}</h2>${owed.length ? owed.map(invoiceRow) : h`<p>Everything is paid.</p>`}</section>
   <div><section class="panel"><h2>Spent in ${fmt(S.now.date, { month: 'long' })}</h2>${Object.keys(by).length ? Object.entries(by).sort((a, b) => b[1] - a[1]).map(([n, v]) => h`<div class="row"><div>${n}</div><span class="num">${gbp(v)}</span></div>`) : h`<p>No invoices this month.</p>`}</section>
@@ -420,7 +451,7 @@ function invoicesView() {
 
 /* ---------- more ---------- */
 const tillTag = t => { const d = tillDifference(t); return h`<span class="tag ${d ? 'bad' : ''}">${d === 0 ? 'Till correct' : d > 0 ? gbp(d) + ' over' : gbp(-d) + ' short'}</span>`; };
-const split = (t, max) => h`<span class="split" aria-hidden="true"><i class="card" style="width:${t.card / max * 100}%"></i><i class="cash" style="width:${cashTaken(t) / max * 100}%"></i></span>`;
+const split = (t, max) => h`<span class="split" aria-hidden="true"><i class="dot-card" style="width:${t.card / max * 100}%"></i><i class="dot-cash" style="width:${cashTaken(t) / max * 100}%"></i></span>`;
 const tillRow = (t, i, all) => h`<button class="row" data-form="takings" data-id="${t.id}" style="width:100%;text-align:left"><div><strong>${day(t.date)}</strong><br>${gbp(takenIn(t))} taken${Array.isArray(all) ? split(t, Math.max(1, ...all.map(takenIn))) : ''}</div>${tillTag(t)}</button>`;
 const isPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function mySubscription() { const reg = await navigator.serviceWorker?.getRegistration(); return reg?.pushManager?.getSubscription(); }
@@ -446,10 +477,13 @@ const alertsPage = () => { const a = S.alerts, tick = (n, l) => h`<label class="
   <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}${tick('recalls', 'A food recall matches something you buy')}${tick('dates', 'Something is past its use-by date')}${tick('weather', 'The weather could change what sells')}${pick('Count it as hot from', 'hot', [20, 22, 25, 28].map(n => [n, `${n}°`]), a.hot)}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
   <section class="panel"><h2>Recent alerts</h2>${S.alertLog.length ? S.alertLog.map(x => h`<div class="row"><div><strong>${x.title}</strong><br>${x.body}<br><span class="small soft">${x.date === S.now.date ? 'Today' : day(x.date)}, ${t12(x.time)}</span></div></div>`) : h`<p>No alerts yet.</p>`}</section></div>`; };
 const PAGES = {
-  stock: ['Dates, waste and recalls', stockPage],
+  stock: ['Dates, waste and recalls', stockPage, () => h`<button class="btn" data-form="stock">Scan a barcode</button>`],
   alerts: ['Alerts', alertsPage],
-  staff: ['Staff', () => h`<button class="btn" data-form="staff" style="margin-bottom:14px">Add staff member</button><section class="panel menu">${S.staff.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map(u => h`<button data-form="staff" data-id="${u.id}"><span><strong>${u.name}</strong>${u.role === 'owner' ? ' (owner)' : ''}<br><span class="small soft">${u.active ? [u.po_trained ? 'Shop and Post Office' : 'Shop', u.rate_pence != null && gbp(u.rate_pence) + ' an hour', u.holiday_days != null && `${u.holiday_days - leave(u).used} days’ holiday left`].filter(Boolean).join(', ') : 'Login turned off'}</span></span>${chev}</button>`)}</section>`],
-  records: ['Training and documents', () => h`${own() ? h`<button class="btn" data-form="record" style="margin-bottom:14px">Add record</button>` : ''}<section class="panel">${S.records.length ? S.records.slice().sort((a, b) => (a.expiry_date || '9').localeCompare(b.expiry_date || '9')).map(r => { const e = r.expiry_date, bad = e && e <= addDays(S.now.date, 30); return h`<div class="row"><div><strong>${r.title}</strong><br>${own() ? who(r.user_id) + ', ' : ''}${r.kind.toLowerCase()}${r.note && h`<br><span class="small soft">${r.note}</span>`}</div>${e ? h`<span class="tag ${bad ? 'bad' : ''}">${e < S.now.date ? 'Ran out' : 'Until'} ${fmt(e, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}${own() ? h`<button class="link" data-form="record" data-id="${r.id}">Edit</button>` : ''}</div>`; }) : h`<p>No records yet.</p>`}</section><p class="soft">This keeps the dates and where each document is kept, not copies of the documents.</p>`],
+  staff: ['Staff', () => h`<section class="panel menu">${S.staff.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map(u => h`<button data-form="staff" data-id="${u.id}">${ava(u.id, u.active ? '' : 'off')}<span><strong>${u.name}</strong>${u.role === 'owner' ? ' (owner)' : ''}<br><span class="small soft">${u.active ? [u.po_trained ? 'Shop and Post Office' : 'Shop', u.rate_pence != null && gbp(u.rate_pence) + ' an hour', u.holiday_days != null && `${u.holiday_days - leave(u).used} days’ holiday left`].filter(Boolean).join(', ') : 'Login turned off'}${u.active && u.last_in ? h`<br>Last signed in ${u.last_in.slice(0, 10) === S.now.date ? 'today' : day(u.last_in.slice(0, 10))}, ${t12(u.last_in.slice(11))}` : ''}</span></span>${u.active && !u.last_in && !api.demo ? h`<span class="tag wait">Not signed in yet</span>` : ''}${chev}</button>`)}</section>`, () => h`<button class="btn" data-form="staff">Add someone</button>`],
+  privacy: ['Who staff can see', () => { const hid = S.shifts.filter(s => s.private && s.date >= S.now.date).sort(byTime);
+    return h`<div class="cols"><form class="panel" data-form-act="savePrivacy"><h2>When can staff see who else is on?</h2>${choices('see', [['day', ...SEE.day], ['mine', ...SEE.mine], ['all', ...SEE.all]], S.see)}<p class="soft" style="margin-bottom:14px">Whatever you choose, a shift that needs someone only shows its time. Names stay hidden until you’ve said yes to them taking it.</p><p class="err" role="alert"></p><button class="btn">Save</button></form>
+    <section class="panel"><h2>Private shifts</h2><p class="soft">Only you and the person doing them can see these. Choose this when you add or change a shift.</p>${hid.length ? hid.map(s => h`<div class="row"><div><strong>${s.user_id ? who(s.user_id) : 'Needs cover'}</strong><br><span class="small soft">${shiftText(s)}</span></div><button class="link" data-form="shift" data-id="${s.id}">Change</button></div>`) : h`<p style="margin-top:8px">None coming up.</p>`}</section></div>`; }],
+  records: ['Training and documents', () => h`<section class="panel">${S.records.length ? S.records.slice().sort((a, b) => (a.expiry_date || '9').localeCompare(b.expiry_date || '9')).map(r => { const e = r.expiry_date, bad = e && e <= addDays(S.now.date, 30); return h`<div class="row"><div><strong>${r.title}</strong><br>${own() ? who(r.user_id) + ', ' : ''}${r.kind.toLowerCase()}${r.note && h`<br><span class="small soft">${r.note}</span>`}</div>${e ? h`<span class="tag ${bad ? 'bad' : ''}">${e < S.now.date ? 'Ran out' : 'Until'} ${fmt(e, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}${own() ? h`<button class="link" data-form="record" data-id="${r.id}">Edit</button>` : ''}</div>`; }) : h`<p>No records yet.</p>`}</section><p class="soft">This keeps the dates and where each document is kept, not copies of the documents.</p>`, () => own() && h`<button class="btn" data-form="record">Add record</button>`],
   notices: ['Notices', () => h`${S.notices.length ? S.notices.map(noticePanel) : h`<p>No notices.</p>`}`],
   hours: ['Opening hours', () => h`<div class="cols"><section class="panel"><h2>Bank holidays and special days</h2><p class="soft">These replace the normal hours for one date.</p>${S.special.filter(x => x.date >= S.now.date).map(x => h`<div class="row"><div><strong>${x.label}</strong><br>${day(x.date)}<br><span class="small soft">${Object.keys(AREAS).map(a => `${AREAS[a]} ${x[a] ? `${t12(x[a][0])} to ${t12(x[a][1])}` : 'closed'}`).join(', ')}</span></div><button class="link" data-form="special" data-date="${x.date}">Change</button></div>`)}<button class="btn line" data-form="special" style="margin-top:10px">Add special day</button></section><form class="panel" data-form-act="saveHours">${Object.keys(AREAS).map(a => h`<h2 style="margin:6px 0">${AREAS[a]}</h2>${DAYS.map((n, i) => { const o = S.hours[a][i]; return h`<div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center;margin-bottom:8px"><span>${n.slice(0, 3)}</span><input type="time" name="${a}${i}a" value="${o?.[0]}" aria-label="${n} opens"><input type="time" name="${a}${i}b" value="${o?.[1]}" aria-label="${n} closes"></div>`; })}`)}<p class="soft" style="margin-bottom:14px">Leave both times blank for closed.</p><label>Holiday year starts in<select name="leave_start">${Array.from({ length: 12 }, (_, i) => h`<option value="${i + 1}" ${S.leave_start === i + 1 ? 'selected' : ''}>${fmt(`2026-${String(i + 1).padStart(2, '0')}-01`, { month: 'long' })}</option>`)}</select></label><p class="err" role="alert"></p><button class="btn">Save opening hours</button></form></div>`],
   activity: ['Activity', () => h`<section class="panel">${S.audit.length ? S.audit.map(a => h`<div class="row"><div>${a.what}<br><span class="small soft">${who(a.user_id)}, ${day(a.at.slice(0, 10))} at ${t12(a.at.slice(11))}</span></div></div>`) : h`<p>Owner changes will be listed here.</p>`}</section>`],
@@ -457,14 +491,18 @@ const PAGES = {
 };
 const passwordForm = (cls, first) => h`<form class="${cls}" data-form-act="password">${first ? h`<h1>Choose your own password</h1><br>` : h`<h2>Change password</h2>`}<label>${first ? 'Temporary password' : 'Current password'}<input type="password" name="current" autocomplete="current-password" required></label><label>New password<span class="hint">At least 10 characters. Three random words works well.</span><input type="password" name="password" autocomplete="new-password" minlength="10" required></label><p class="err" role="alert"></p><button class="btn">Change password</button></form>`;
 function more() {
-  if (page) return h`<button class="link" data-act="back">Back</button><div class="top" style="margin-top:4px"><h1>${PAGES[page][0]}</h1></div>${PAGES[page][1]()}`;
-  const list = own() ? ['stock', 'staff', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
-  return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><span><strong>${PAGES[k][0]}</strong>${k === 'stock' && S.recalls.some(r => r.status === 'new') ? h` <span class="tag">${plural(S.recalls.filter(r => r.status === 'new').length, 'recall')}</span>` : ''}</span>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
+  if (page) return h`${head(PAGES[page][0], { back: true, acts: PAGES[page][2]?.() })}${PAGES[page][1]()}`;
+  const list = own() ? ['stock', 'staff', 'privacy', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'], fresh = S.recalls.filter(r => r.status === 'new').length, never = S.staff.filter(u => u.active && own() && !u.last_in && u.id !== S.me.id).length;
+  const says = { stock: fresh ? `${plural(fresh, 'recall')} to look at` : 'Use-by dates and what’s been thrown away', staff: never && !api.demo ? `${plural(never, 'person', 'people')} yet to sign in` : 'Logins, pay rates and holiday', privacy: SEE[S.see][1], alerts: 'What to tell you about, and when', records: 'When training and papers run out', hours: 'Normal hours, bank holidays and special days', activity: 'What’s been changed, and by who', account: 'Password, phone number and calendar', notices: S.notices[0]?.title ?? 'Messages from the owner' };
+  return h`${head('More')}<section class="panel menu tiles">${list.map(k => h`<button data-page="${k}">${icon(k)}<span><strong>${PAGES[k][0]}</strong><br><span class="small soft">${says[k]}</span></span>${chev}</button>`)}</section><button class="btn line signout" data-act="signout">Sign out</button>`;
 }
 
 /* ---------- sheets ---------- */
 const field = (label, name, type, value, extra = '', hint) => h`<label>${label}${hint && h`<span class="hint">${hint}</span>`}<input name="${name}" type="${type}" value="${value}" ${extra}></label>`;
 const pick = (label, name, opts, value) => h`<label>${label}<select name="${name}">${opts.map(([v, l]) => h`<option value="${v}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${l}</option>`)}</select></label>`;
+// A short list of options shown in full, each with a line saying what it does.
+const choices = (name, opts, value) => h`<div class="choices">${opts.map(([v, l, hint]) => h`<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''}><span><strong>${l}</strong>${hint ? h`<br><span class="small">${hint}</span>` : ''}</span></label>`)}</div>`;
+const passField = (label, hint, value = '') => h`<label for="newpass">${label}<span class="hint">${hint}</span></label><div class="passrow"><input id="newpass" name="password" type="text" value="${value}" required minlength="10" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="btn line" data-act="makePass">Make one up</button></div>`;
 const REQ = h`required`, MONEY = h`inputmode="decimal" step="0.01" min="0"`;
 const pounds = p => p == null ? '' : (p / 100).toFixed(2);
 const areaPick = v => pick('Where', 'area', Object.entries(AREAS), v);
@@ -478,14 +516,19 @@ const delBtn = (act, id, label = 'Delete') => id ? h`<button type="button" class
 const FORMS = {
   shift({ id, date, area, user }) {
     const s = shiftOf(+id) || { date, area, user_id: user, start: openAt(area, date)?.[0] ?? '09:00', end: area === 'po' ? openAt('po', date)?.[1] ?? '17:00' : '14:00', break_min: 0 };
-    const past = s.id && s.date <= S.now.date && s.user_id;
-    sheet(s.id ? (past ? 'Correct shift' : 'Change shift') : 'Add shift', h`${pick('Who', 'user_id', [['', 'Needs cover'], ...S.staff.filter(u => u.active || u.id === s.user_id).map(u => [u.id, u.name + (u.po_trained ? '' : ' (shop only)')])], s.user_id)}<div class="two">${areaPick(s.area)}${field('Date', 'date', 'date', s.date, REQ)}${field('Start', 'start', 'time', s.start, REQ)}${field('Finish', 'end', 'time', s.end, REQ)}</div>${field('Unpaid break in minutes', 'break_min', 'number', s.break_min || 0, h`min="0" max="180" step="5"`)}${field('Note', 'note', 'text', s.note, h`maxlength="120"`, 'Everyone can see this.')}`,
-      'saveShift', s.id, 'Save shift', h`${past ? h`<button type="button" class="btn line" data-act="markAbsent" data-id="${s.id}" data-on="${s.absent ? '' : 1}">${s.absent ? 'Did work' : 'Didn’t work'}</button>` : ''}${delBtn('deleteShift', s.id)}`); free();
+    const past = s.id && s.date <= S.now.date && s.user_id, week = s.id || !inWeek(s.date) ? null : weekDays(S.week);
+    sheet(s.id ? (past ? 'Correct shift' : 'Change shift') : 'Add a shift', h`${pick('Who', 'user_id', [['', 'Nobody yet, needs cover'], ...S.staff.filter(u => u.active || u.id === s.user_id).map(u => [u.id, u.name + (u.po_trained ? '' : ' (shop only)')])], s.user_id)}
+      ${week ? h`<fieldset><legend>Which days?</legend><div class="daypick">${week.map(d => h`<label><input type="checkbox" name="day" value="${d}" ${d === s.date ? 'checked' : ''}><span>${DAYS[dow(d)].slice(0, 3)}<strong>${+d.slice(8)}</strong></span></label>`)}</div></fieldset>` : ''}
+      <div class="two">${week ? '' : field('Date', 'date', 'date', s.date, REQ)}${areaPick(s.area)}${week ? field('Unpaid break, mins', 'break_min', 'number', s.break_min || 0, h`min="0" max="180" step="5"`) : ''}${field('Start', 'start', 'time', s.start, REQ)}${field('Finish', 'end', 'time', s.end, REQ)}${week ? '' : field('Unpaid break, mins', 'break_min', 'number', s.break_min || 0, h`min="0" max="180" step="5"`)}</div>
+      <fieldset><legend>Who can see it?</legend>${choices('visible', [['rota', 'On the rota', { day: 'Them, you, and anyone else working that day.', mine: 'Them and you. Staff only see their own shifts.', all: 'Everyone.' }[S.see]], ['private', 'Just me and them', 'Nobody else sees this shift.']], s.private ? 'private' : 'rota')}</fieldset>
+      ${field('Note', 'note', 'text', s.note, h`maxlength="120"`, 'Optional. Anyone who can see the shift can read it.')}`,
+      'saveShift', s.id, s.id ? 'Save shift' : 'Add shift', h`${past ? h`<button type="button" class="btn line" data-act="markAbsent" data-id="${s.id}" data-on="${s.absent ? '' : 1}">${s.absent ? 'Did work' : 'Didn’t work'}</button>` : ''}${delBtn('deleteShift', s.id)}`); free();
   },
   view({ id }) {
-    const s = shiftOf(+id), fut = s.date + s.start > S.now.date + S.now.time, sw = S.swaps.find(w => w.shift_id === s.id);
-    sheet(s.user_id ? who(s.user_id) : 'Needs cover', h`<p>${shiftText(s)}</p>${s.break_min ? h`<p>${s.break_min} minute break</p>` : ''}${s.note && h`<p>${s.note}</p>`}<h3 style="margin-top:14px">Also on then</h3>${onWith(s).map(x => h`<p>${who(x.user_id)}, ${AREAS[x.area]}, ${t12(x.start)} to ${t12(x.end)}</p>`)}${onWith(s).length ? '' : h`<p>Nobody else.</p>`}<br>`, null, null, null,
-      fut && !sw && (s.user_id === S.me.id ? h`<button type="button" class="btn" data-act="offerShift" data-shift="${s.id}">Offer to someone else</button>` : !s.user_id && h`<button type="button" class="btn" data-act="askOpen" data-shift="${s.id}">Take this shift</button>`));
+    const s = shiftOf(+id), fut = s.date + s.start > S.now.date + S.now.time, sw = S.swaps.find(w => w.shift_id === s.id), mine = s.user_id === S.me.id, know = shiftsOn(S.me.id, s.date).length || S.see === 'all';
+    sheet(mine ? 'Your shift' : s.user_id ? who(s.user_id) : 'Needs someone', h`<p>${shiftText(s)}</p>${s.break_min ? h`<p>${s.break_min} minute break</p>` : ''}${s.note && h`<p>${s.note}</p>`}${s.private && mine ? h`<p class="said">Only you and the owner can see this shift. Speak to them if you can’t do it.</p>` : ''}
+      ${S.see === 'mine' ? '' : know ? h`<h3 style="margin:16px 0 4px">On at the same time</h3>${onWith(s).length ? onWith(s).map(mateRow) : h`<p>Nobody else.</p>`}` : h`<p class="soft" style="margin-top:10px">You’ll see who else is on once this shift is yours.</p>`}<br>`, null, null, null,
+      fut && !sw && !s.private && (mine ? h`<button type="button" class="btn" data-act="offerShift" data-shift="${s.id}">Offer to someone else</button>` : !s.user_id && h`<button type="button" class="btn" data-act="askOpen" data-shift="${s.id}">Take this shift</button>`));
   },
   special({ date }) {
     const x = special(date) || {}, row = a => h`<h3>${AREAS[a]}</h3><div class="two">${field('Opens', a + '_a', 'time', x[a]?.[0])}${field('Closes', a + '_b', 'time', x[a]?.[1])}</div>`;
@@ -496,7 +539,13 @@ const FORMS = {
   cancelOff({ id }) { const t = S.timeoff.find(x => x.id === +id); sheet('Cancel this time off?', h`<p>${range(t.from_date, t.to_date)}</p>${t.status === 'approved' ? h`<p>Your shifts for those days won’t come back on their own. Speak to the owner.</p>` : ''}<br>`, 'cancelTimeOff', t.id, 'Cancel time off'); },
   staff({ id }) {
     const u = S.staff.find(x => x.id === +id) || { active: 1, holiday_days: 28 };
-    sheet(u.id ? u.name : 'Add staff member', h`<div class="two">${field('Name', 'name', 'text', u.name, REQ)}${field('Username', 'username', 'text', u.username, h`required autocapitalize="none" autocomplete="off"`)}${field('Hourly rate (£)', 'rate', 'number', pounds(u.rate_pence), MONEY)}${field('Holiday days a year', 'holiday_days', 'number', u.holiday_days, h`min="0" max="60" step="0.5"`)}</div>${field('Phone number', 'phone', 'tel', u.phone)}<label class="tick"><input type="checkbox" name="po_trained" ${u.po_trained ? 'checked' : ''}>Can work the Post Office counter</label>${pick('Access', 'role', [['staff', 'Staff'], ['owner', 'Owner, can change everything']], u.role || 'staff')}${u.id && u.id !== S.me.id ? h`<label class="tick"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}>Can sign in</label>` : ''}`, 'saveStaff', u.id, u.id ? 'Save details' : 'Add and create login', u.id && u.id !== S.me.id && u.active ? h`<button type="button" class="btn line" data-act="resetPassword" data-id="${u.id}" data-sure="Tap again to reset">Reset password</button>` : '');
+    sheet(u.id ? u.name : 'Add someone', h`<div class="two">${field('Name', 'name', 'text', u.name, h`required autocomplete="off"`)}${field('Username', 'username', 'text', u.username, h`required autocapitalize="none" autocomplete="off" spellcheck="false"`)}</div>
+      ${u.id ? '' : h`${passField('Password', 'Type one, or let the app make one that’s easy to read out.', newPass())}<label class="tick"><input type="checkbox" name="must_change" checked>Ask them to choose their own when they first sign in</label>`}
+      <div class="two">${field('Hourly rate (£)', 'rate', 'number', pounds(u.rate_pence), MONEY)}${field('Holiday days a year', 'holiday_days', 'number', u.holiday_days, h`min="0" max="60" step="0.5"`)}</div>${field('Phone number', 'phone', 'tel', u.phone)}<label class="tick"><input type="checkbox" name="po_trained" ${u.po_trained ? 'checked' : ''}>Can work the Post Office counter</label>${pick('Access', 'role', [['staff', 'Staff'], ['owner', 'Owner, can see and change everything']], u.role || 'staff')}${u.id && u.id !== S.me.id ? h`<label class="tick"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}>Can sign in</label>` : ''}`, 'saveStaff', u.id, u.id ? 'Save details' : 'Create login', u.id && u.id !== S.me.id && u.active ? h`<button type="button" class="btn line" data-form="password" data-id="${u.id}">Set a new password</button>` : '');
+  },
+  password({ id }) {
+    const u = S.staff.find(x => x.id === +id);
+    sheet(`New password for ${u.name}`, h`${passField('Password', 'Type one, or let the app make one that’s easy to read out.', newPass())}<label class="tick"><input type="checkbox" name="must_change" checked>Ask them to choose their own when they sign in</label><p class="soft" style="margin-bottom:14px">Their old password stops working, and they’re signed out everywhere.</p>`, 'resetPassword', u.id, 'Set password');
   },
   notice({ id }) { const n = S.notices.find(x => x.id === +id) || {}; sheet(n.id ? 'Edit notice' : 'Post a notice', h`${field('Title', 'title', 'text', n.title, h`required maxlength="80"`)}<label>Message<textarea name="body" rows="5" maxlength="1000" required>${n.body}</textarea></label>`, 'saveNotice', n.id, 'Post notice', delBtn('deleteNotice', n.id)); },
   holiday() {
@@ -584,12 +633,12 @@ function rostered() {
 // Shows who is free for the shift being edited.
 function free() {
   const f = $('#sheet form[data-form-act=saveShift]'); if (!f) return;
-  const v = n => f.elements[n].value, sh = { date: v('date'), start: v('start'), end: v('end') };
-  if (!sh.date || !sh.start || !sh.end) return;
+  const v = n => f.elements[n].value, dates = f.elements.date ? [v('date')] : [...f.querySelectorAll('[name=day]:checked')].map(x => x.value), start = v('start'), end = v('end');
+  if (!dates[0] || !start || !end) return;
   for (const o of f.elements.user_id.options) {
     const u = S.staff.find(u => u.id === +o.value); if (!u) continue;
-    const off = S.timeoff.some(t => t.user_id === u.id && t.status === 'approved' && t.from_date <= sh.date && t.to_date >= sh.date);
-    const busy = S.shifts.some(s => s.user_id === u.id && s.id !== +f.dataset.id && overlaps(s, sh));
+    const off = S.timeoff.some(t => t.user_id === u.id && t.status === 'approved' && dates.some(d => t.from_date <= d && t.to_date >= d));
+    const busy = dates.some(date => S.shifts.some(s => s.user_id === u.id && s.id !== +f.dataset.id && overlaps(s, { date, start, end })));
     o.textContent = u.name + (off ? ' (time off)' : busy ? ' (already working)' : v('area') === 'po' && !u.po_trained ? ' (shop only)' : ' (free)');
   }
 }
@@ -612,7 +661,13 @@ async function readScan(file) {
   } catch (e) { if ($('#scanning')) say.textContent = e.message; }
 }
 document.addEventListener('change', e => { if (e.target.id === 'scanfile' && e.target.files[0]) readScan(e.target.files[0]); });
-function showLogin({ username, temp }, msg) { sheet(msg, h`<p>Give them these details. The password only shows once.</p><br><p>Username</p><p class="pass">${username}</p><p>Temporary password</p><p class="pass">${temp}</p><p class="soft">They’ll choose their own password when they first sign in.</p>`, null, null, null); }
+const appUrl = () => api.demo ? new URL(api.page ? '..' : '.', location.href).href : location.origin + '/';
+function showLogin({ name, username, temp, must_change }, msg) {
+  const text = `${BRAND.shop} staff app\n${appUrl()}\nUsername: ${username}\nPassword: ${temp}`;
+  sheet(msg, h`<p style="margin-bottom:12px">Give these to ${name}. The password won’t be shown again.</p><dl class="login"><div><dt>Username</dt><dd>${username}</dd></div><div><dt>Password</dt><dd>${temp}</dd></div></dl>${must_change ? h`<p class="soft" style="margin-bottom:14px">They’ll choose their own the first time they sign in.</p>` : ''}`, null, null, null,
+    h`<button type="button" class="btn" data-act="copyLogin">Copy both</button>${navigator.share ? h`<button type="button" class="btn line" data-act="shareLogin">Send to them</button>` : ''}`);
+  $('#sheet form').login = text;
+}
 
 /* ---------- signing in ---------- */
 const shopfront = () => {
@@ -637,10 +692,10 @@ const shopfront = () => {
 };
 const signInPage = form => h`<div class="front"><div class="scene">${shopfront()}</div>${form}</div>`;
 function signIn(setup) {
-  closeSheet(); if (api.demo) document.title = 'Bierley Superstore staff app';
-  $('#app').innerHTML = signInPage(api.demo ? h`<div class="pick"><h1>Staff app demo</h1><p>No sign-in needed. The shifts, pay and figures are made up, and anything you change stays on this device.</p><a class="btn" href="staff/">Open the staff page</a><a class="btn red" href="admin/">Open the admin page</a><p class="soft small" style="margin-top:14px">On the staff page, start Yusuf’s shift and tick off a job. The admin page shows it straight away. It starts fresh each day.</p></div>`
-  : setup ? h`<form data-form-act="setup"><h1>Create the owner login</h1><p>The setup code is in the server log.</p>${field('Setup code', 'code', 'text', '', REQ)}${field('Your name', 'name', 'text', '', REQ)}${field('Username', 'username', 'text', '', h`required autocapitalize="none" autocomplete="username"`)}${field('Password', 'password', 'password', '', h`required minlength="10" autocomplete="new-password"`, 'At least 10 characters.')}<p class="err" role="alert"></p><button class="btn">Create owner login</button></form>`
-  : h`<form data-form-act="login"><h1>Staff sign in</h1><p class="soft">${BRAND.shop} and ${BRAND.postOffice}, ${BRAND.postcode}</p>${field('Username', 'username', 'text', '', h`required autocapitalize="none" autocomplete="username"`)}${field('Password', 'password', 'password', '', h`required autocomplete="current-password"`)}<p class="err" role="alert"></p><button class="btn">Sign in</button><p class="soft" style="margin-top:16px">Forgotten your password? Ask the owner to reset it.</p></form>`);
+  closeSheet();
+  $('#app').innerHTML = signInPage(setup ? h`<form data-form-act="setup"><h1>Create the owner login</h1><p>The setup code is in the server log.</p>${field('Setup code', 'code', 'text', '', REQ)}${field('Your name', 'name', 'text', '', REQ)}${field('Username', 'username', 'text', '', h`required autocapitalize="none" autocomplete="username"`)}${field('Password', 'password', 'password', '', h`required minlength="10" autocomplete="new-password"`, 'At least 10 characters. Three random words works well.')}<p class="err" role="alert"></p><button class="btn">Create owner login</button></form>`
+  : h`<form data-form-act="login"><h1>Sign in</h1><p class="soft">${BRAND.shop} and ${BRAND.postOffice}, ${BRAND.postcode}</p>${field('Username', 'username', 'text', '', h`required autocapitalize="none" autocomplete="username" spellcheck="false"`)}<label for="pw">Password</label><div class="passrow"><input id="pw" name="password" type="password" required autocomplete="current-password"><button type="button" class="btn line" data-act="showPass" aria-pressed="false">Show</button></div><label class="tick"><input type="checkbox" name="keep" checked>Keep me signed in on this device</label><p class="err" role="alert"></p><button class="btn">Sign in</button>
+    ${api.demo ? h`<div class="demologin"><p><strong>This is the demo.</strong> The shifts and figures are made up. Logins you create here work on this device only, so don’t use a real password.</p><div class="acts"><button type="button" class="btn line" data-act="demoLogin" data-name="owner" data-pass="${api.pass}">Fill in the owner</button><button type="button" class="btn line" data-act="demoLogin" data-name="yusuf" data-pass="${api.pass}">Fill in Yusuf</button></div><p class="small">To see both side by side, open the <a href="staff/">staff page</a> and the <a href="admin/">admin page</a>. No sign-in needed.</p></div>` : h`<p class="soft" style="margin-top:16px">Forgotten your password? Ask the owner to set you a new one.</p>`}</form>`);
 }
 function firstPassword() { $('#app').innerHTML = signInPage(passwordForm('', true)); }
 
@@ -651,6 +706,11 @@ async function dropDevice() {
   await api.post('removeDevice', { endpoint: sub.endpoint }); await sub.unsubscribe();
 }
 const ACTIONS = {
+  makePass() { const i = $('#sheet [name=password]'); i.value = newPass(); i.focus(); },
+  async copyLogin() { await navigator.clipboard.writeText($('#sheet form').login).catch(() => { throw new Error('Your browser blocked copying.'); }); toast('Copied'); },
+  shareLogin: () => navigator.share({ text: $('#sheet form').login }).catch(() => {}),
+  showPass(d, b) { const i = b.parentNode.querySelector('input'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', show); },
+  demoLogin(d) { const f = $('.front form').elements; f.username.value = d.name; f.password.value = d.pass; },
   step(d, b) { const i = b.parentNode.querySelector('input'); i.value = Math.min(+i.max, Math.max(+i.min, (+i.value || 0) + +d.by)); },
   scanMode(d) { scanMode = d.mode; FORMS.scanned($('#sheet form').product); },
   light: () => camera?.light?.(),
@@ -676,7 +736,7 @@ const ACTIONS = {
   async startShift(d) { await api.post('startShift', { id: +d.id }); await shutter(load); },
   close: closeSheet, back() { page = null; render(); scrollTo(0, 0); }, csv, mine(d) { mineOnly = !!d.on; render(); },
   expand(d) { hoursView = hoursView === +d.id ? null : +d.id; render(); },
-  async signout() { if (api.demo) { location.href = '../'; return; } await dropDevice().catch(() => {}); await api.post('logout'); page = null; tab = 'today'; week = picked = null; await load(); },
+  async signout() { if (api.page) { location.href = '../'; return; } await dropDevice().catch(() => {}); await api.post('logout'); page = null; tab = 'today'; week = picked = null; await load(); },
   async reset() { api.reset(); toast('Sample data put back'); await load(); },
   publish: () => act('publishWeek', { week: S.week, on: !S.published.includes(S.week) }), copyWeek: () => act('copyWeek', { week: S.week }),
   clearFind() { found = null; query = ''; render(); },
@@ -686,7 +746,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) { if (e.target.id === 'sheet') closeSheet(); return; }
   const d = b.dataset;
   if (d.tab) {
-    $('#banner').innerHTML = '';
+    $('#banner').innerHTML = ''; if (d.sub) moneyTab = d.sub;
     tab = d.tab; page = boardDay = null; scrollTo(0, 0);
     // Each section starts on the current week.
     if (S.week !== mondayOf(S.now.date)) { week = picked = null; return load(); }
@@ -726,6 +786,10 @@ document.addEventListener('submit', async e => {
     if (name === 'lookup') { await lookup(b.code); return; }
     if (name === 'saveScan') { const r = await api.post(scanMode === 'waste' ? 'logWaste' : 'addDate', b); await load(); FORMS.stock({ said: r.message, again: true }); return; }
     if (name === 'findInvoices') { query = b.q; found = (await api.post(name, b)).extra; render(); btn.disabled = false; return; }
+    if (name === 'saveShift') {
+      b.private = b.visible === 'private'; delete b.visible; delete b.day;
+      if (!b.id) { const picks = [...f.querySelectorAll('[name=day]')]; if (picks.length) b.dates = picks.filter(x => x.checked).map(x => x.value); else b.dates = [b.date]; await act('addShifts', b); btn.disabled = false; return; }
+    }
     if (name === 'saveInvoice' && scan) Object.assign(b, { file: scan.file, text: scan.text });
     if (name === 'endShift') { const x = await api.post(name, b); closeSheet(); tab = 'today'; await shutter(load); toast(x.message); return; }
     if (name === 'approveOff') await act('decideTimeOff', { ...b, ok: true });
