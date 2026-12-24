@@ -1,8 +1,8 @@
-import { api } from './api.js?v=d27c739b12';
-import { BRAND } from './brand.js?v=d27c739b12';
-import { startCamera } from './scan.js?v=d27c739b12';
-import { orderBefore, weatherTips } from './weather.js?v=d27c739b12';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=d27c739b12';
+import { api } from './api.js?v=70abd01149';
+import { BRAND } from './brand.js?v=70abd01149';
+import { startCamera } from './scan.js?v=70abd01149';
+import { orderBefore, weatherTips } from './weather.js?v=70abd01149';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=70abd01149';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -217,13 +217,12 @@ const dateTag = x => { const n = x.date < S.now.date ? 'Past it' : x.date === S.
 const dateRow = x => { const over = x.date < S.now.date && x.kind === 'use_by', says = `${x.kind === 'use_by' ? 'Use by' : 'Best before'} ${day(x.date)}`;
   return h`<div class="row"><div><strong>${x.qty} × ${x.name}</strong><br><span class="small ${over ? 'bad' : 'soft'}">${says}${over ? '. It can’t be sold' : ''}</span></div>${dateTag(x)}<button class="link" data-form="date" data-id="${x.id}" aria-label="Check ${x.name}">Check</button></div>`; };
 const wasteRow = w => h`<div class="row"><div>${w.qty} × ${w.name}<br><span class="small soft">${own() ? `${w.date === S.now.date ? 'Today' : day(w.date)}, ${t12(w.time)}, ${who(w.user_id)}. ` : 'Thrown away. '}${w.reason}</span></div>${own() ? h`<span class="num">${w.cost_pence == null ? 'No cost' : gbp(w.cost_pence * w.qty)}</span>` : ''}<button class="link" data-act="undoWaste" data-id="${w.id}" data-sure="Tap again">${own() ? 'Remove' : 'Undo'}</button></div>`;
+// One line each until it's opened.
 function recallCard(r) {
-  const job = r.job_id && S.jobs.find(j => j.id === r.job_id), t = job && tickOf(job, job.date), full = r.status === 'new' || r.status === 'job';
-  return h`<div class="recall"><p><span class="tag ${r.status === 'new' ? 'bad' : ''}">${r.kind}</span> <span class="small soft">${day(r.created)}</span></p><h3>${r.title}</h3>
-    ${full ? h`<p>${r.why}</p>${r.products.length ? h`<ul>${r.products.map(p => h`<li><strong>${p.name}</strong>${p.size ? `, ${p.size}` : ''}${p.lots ? h`<br><span class="small">${p.lots}</span>` : ''}</li>`)}</ul>` : ''}` : ''}
-    ${r.status === 'new' && r.match ? h`<p class="said"><strong>You may sell this.</strong> ${r.match}.</p>` : ''}
-    ${r.status === 'job' ? h`<p class="said">${t ? `Checked by ${who(t.user_id)}, ${t12(t.time)}` : job ? `On the jobs list for ${job.date === S.now.date ? 'today' : day(job.date)}, by ${t12(job.due)}` : 'The job was deleted'}</p>` : r.status === 'clear' ? h`<p class="small soft">Not sold here</p>` : ''}
-    ${r.status === 'new' || r.url ? h`<div class="acts">${r.status === 'new' ? h`<button class="btn" data-act="answerRecall" data-id="${r.id}" data-ok="1">Get it checked</button><button class="btn line" data-act="answerRecall" data-id="${r.id}">We don’t sell it</button>` : ''}${r.url ? h`<a class="link" href="${r.url}" target="_blank" rel="noopener">Official notice</a>` : ''}</div>` : ''}</div>`;
+  const job = r.job_id && S.jobs.find(j => j.id === r.job_id), t = job && tickOf(job, job.date);
+  const status = r.status === 'job' ? (t ? `Checked by ${who(t.user_id)}, ${t12(t.time)}` : job ? `On the jobs list for ${job.date === S.now.date ? 'today' : day(job.date)}, by ${t12(job.due)}` : 'The job was deleted') : r.status === 'clear' ? 'Not sold here' : r.status === 'new' && r.match ? 'You may sell this' : '';
+  return h`<details class="recall"><summary><span><strong>${r.title}</strong><br><span class="small soft">${day(r.created)}${status ? `. ${status}` : ''}</span></span></summary><p>${r.why}</p>${r.products.length ? h`<ul>${r.products.map(p => h`<li><strong>${p.name}</strong>${p.size ? `, ${p.size}` : ''}${p.lots ? h`<br><span class="small">${p.lots}</span>` : ''}</li>`)}</ul>` : ''}${r.status === 'new' && r.match ? h`<p>${r.match}.</p>` : ''}
+    <div class="acts">${r.status === 'new' ? h`<button class="btn line" data-act="answerRecall" data-id="${r.id}" data-ok="1">Get it checked</button><button class="btn line" data-act="answerRecall" data-id="${r.id}">We don’t sell it</button>` : ''}${r.url ? h`<a class="link" href="${r.url}" target="_blank" rel="noopener">Official notice</a>` : ''}</div></details>`;
 }
 const CLOUD = 'M7 14.500h10.500a3.800 3.800 0 0 0 .4-7.500 5.800 5.800 0 0 0-11.200-.7A4.200 4.200 0 0 0 7 14.500z';
 const SKY = {
@@ -239,10 +238,6 @@ function weatherPanel() {
   return h`<section class="panel"><h2>Weather at the shop</h2><div class="sky">${w.days.filter(d => d.date >= S.now.date).slice(0, 6).map(d => h`<div class="${tips.some(t => d.date >= t.from && d.date <= t.to) ? 'mark' : ''}"><span>${d.date === S.now.date ? 'Today' : fmt(d.date, { weekday: 'short' })}</span><svg viewBox="0 0 24 24" role="img" aria-label="${SKY[d.look][0]}"><path d="${SKY[d.look][1]}"/></svg><strong>${d.max}°</strong><span class="soft">${d.min}°</span></div>`)}</div>
     ${tips.map(t => h`<div class="row"><div><strong>${t.title}</strong><br>${t.tip}${t.order ? ` Your next order is ${t.order === S.now.date ? 'today' : day(t.order)}.` : ''}</div>${t.added ? h`<span class="tag">Job added</span>` : h`<button class="link" data-form="job" data-tip="${t.kind}">Add a job</button>`}</div>`)}
     <p class="small soft credit">${w.sample ? 'A made-up forecast, to show how it works.' : h`Forecast from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>.`}${api.demo ? h` <button class="link" data-act="hotWeek">${w.sample === 'hot' ? 'Back to this week' : 'Show a hot weekend'}</button>` : ''}</p></section>`;
-}
-function recallPanel() {
-  const l = S.recalls.filter(r => r.status === 'new').sort((a, b) => !!b.match - !!a.match); if (!l.length) return '';
-  return h`<section class="panel alarm"><h2>${plural(l.length, 'food recall')} to answer</h2><div class="recalls">${l.slice(0, 2).map(recallCard)}</div>${l.length > 2 ? h`<button class="link" data-page="stock">See all ${l.length}</button>` : ''}</section>`;
 }
 function stockPage() {
   const wk = mondayOf(S.now.date), now = S.waste.filter(w => w.date >= wk), last = S.waste.filter(w => w.date >= addDays(wk, -7) && w.date < wk), cost = l => sum(l, w => (w.cost_pence || 0) * w.qty);
@@ -291,14 +286,14 @@ function ownerToday() {
     if (jobState(j, d) === 'missed') warn.push(`${j.title}: not ticked off by ${t12(j.due)}. ${j.user_id ? `${who(j.user_id)} was down to do it.` : `It was for ${jobWho(j).toLowerCase().replace('post office', 'Post Office')}.`}`);
     else if (j.user_id && !tickOf(j, d) && !shiftsOn(j.user_id, d).length) warn.push(`${j.title} is down for ${who(j.user_id)}, who isn’t working today.`);
   }
-  const n = pendingCount(), nw = addDays(mondayOf(d), 7), till = S.takings[0], late = S.invoices.filter(i => !i.paid && i.due_date && i.due_date <= addDays(d, 7));
+  const n = pendingCount(), nw = addDays(mondayOf(d), 7), till = S.takings[0], late = S.invoices.filter(i => !i.paid && i.due_date && i.due_date <= addDays(d, 7)), recalls = S.recalls.filter(r => r.status === 'new');
   if (late.length) warn.push(`${plural(late.length, 'invoice')} to pay by ${day(addDays(d, 7))}, ${gbp(late.reduce((n, i) => n + i.total, 0))} in total.`);
   if (!S.published.includes(nw)) warn.push('Next week’s rota has not been published.');
   const gone = S.dates.filter(x => x.date < d); if (gone.length) warn.push(`Past the date and still on the list: ${gone.map(x => x.name).join(', ')}.`);
   return h`<div class="top"><h1>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1></div>
   ${warn.length ? h`<ul class="warn">${warn.map(w => h`<li>${w}</li>`)}</ul>` : ''}
-  ${recallPanel()}<div class="cols"><div>${shiftsPanel(d) || h`<section class="panel"><h2>Shifts today</h2><p>Nobody is on the rota today.</p></section>`}
-    <section class="panel"><h2>Waiting for you</h2>${n ? h`<p>${plural(n, 'request')} from staff.</p><button class="btn" data-tab="requests" style="margin-top:12px">Look at requests</button>` : h`<p>No requests from staff.</p><button class="link" data-tab="requests">See or add time off</button>`}</section>
+  <div class="cols"><div>${shiftsPanel(d) || h`<section class="panel"><h2>Shifts today</h2><p>Nobody is on the rota today.</p></section>`}
+    <section class="panel"><h2>Waiting for you</h2>${n ? h`<p>${plural(n, 'request')} from staff.</p><button class="btn" data-tab="requests" style="margin-top:12px">Look at requests</button>` : h`<p>No requests from staff.</p><button class="link" data-tab="requests">See or add time off</button>`}${recalls.length ? h`<div class="row" style="margin-top:12px;padding-bottom:0"><div>${plural(recalls.length, 'food recall')} to look at${recalls.some(r => r.match) ? '. You may sell one of them' : ''}</div><button class="link" data-page="stock">Look</button></div>` : ''}</section>
     <section class="panel"><h2>Last takings</h2>${till ? tillRow(till) : h`<p>No takings yet.</p>`}<button class="btn line" data-form="takings" style="margin-top:8px">Add takings</button></section></div>
   <div>${jobsPanel()}${weatherPanel()}${noticePanel(S.notices[0])}</div></div>`;
 }
@@ -448,7 +443,7 @@ const DEVICE = {
 const alertsPage = () => { const a = S.alerts, tick = (n, l) => h`<label class="tick"><input type="checkbox" name="${n}" ${a[n] ? 'checked' : ''}>${l}</label>`;
   return h`<div class="cols"><div><section class="panel"><h2>This device</h2>${device ? DEVICE[device]() : h`<p class="soft">Checking</p>`}
     ${S.push.devices.length ? h`<h3 style="margin-top:16px">Getting alerts</h3>${S.push.devices.map(d => h`<div class="row"><div>${d.label}<br><span class="small soft">Since ${day(d.date)}</span></div><button class="link" data-act="removeDevice" data-id="${d.id}">Remove</button></div>`)}` : ''}</section>
-  <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}${tick('recalls', 'A food recall comes out')}${tick('dates', 'Something is past its use-by date')}${tick('weather', 'The weather could change what sells')}${pick('Count it as hot from', 'hot', [20, 22, 25, 28].map(n => [n, `${n}°`]), a.hot)}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
+  <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}${tick('recalls', 'A food recall matches something you buy')}${tick('dates', 'Something is past its use-by date')}${tick('weather', 'The weather could change what sells')}${pick('Count it as hot from', 'hot', [20, 22, 25, 28].map(n => [n, `${n}°`]), a.hot)}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
   <section class="panel"><h2>Recent alerts</h2>${S.alertLog.length ? S.alertLog.map(x => h`<div class="row"><div><strong>${x.title}</strong><br>${x.body}<br><span class="small soft">${x.date === S.now.date ? 'Today' : day(x.date)}, ${t12(x.time)}</span></div></div>`) : h`<p>No alerts yet.</p>`}</section></div>`; };
 const PAGES = {
   stock: ['Dates, waste and recalls', stockPage],
@@ -464,7 +459,7 @@ const passwordForm = (cls, first) => h`<form class="${cls}" data-form-act="passw
 function more() {
   if (page) return h`<button class="link" data-act="back">Back</button><div class="top" style="margin-top:4px"><h1>${PAGES[page][0]}</h1></div>${PAGES[page][1]()}`;
   const list = own() ? ['stock', 'staff', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
-  return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><span><strong>${PAGES[k][0]}</strong>${k === 'stock' && S.recalls.some(r => r.status === 'new') ? h` <span class="tag bad">${plural(S.recalls.filter(r => r.status === 'new').length, 'recall')}</span>` : ''}</span>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
+  return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><span><strong>${PAGES[k][0]}</strong>${k === 'stock' && S.recalls.some(r => r.status === 'new') ? h` <span class="tag">${plural(S.recalls.filter(r => r.status === 'new').length, 'recall')}</span>` : ''}</span>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
 }
 
 /* ---------- sheets ---------- */

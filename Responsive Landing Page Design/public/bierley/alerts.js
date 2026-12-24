@@ -1,8 +1,8 @@
 // Works out what the owner should be alerted about. Each thing is only ever alerted once.
-import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=d27c739b12';
-import { orderBefore, weatherTips } from './weather.js?v=d27c739b12';
-import { weatherOf } from './feeds.js?v=d27c739b12';
-import { DEFAULT_HOURS } from './schema.js?v=d27c739b12';
+import { addDays, clock, forShift, jobsFor, mins, mondayOf } from './rules.js?v=70abd01149';
+import { orderBefore, weatherTips } from './weather.js?v=70abd01149';
+import { weatherOf } from './feeds.js?v=70abd01149';
+import { DEFAULT_HOURS } from './schema.js?v=70abd01149';
 
 export const DEFAULT_ALERTS = { missed: true, grace: 15, late: true, late_min: 15, left: true, weather: true, hot: 22, dates: true, recalls: true };
 const read = (s, key, other) => JSON.parse(s.get('settings', { key })?.value || 'null') ?? other;
@@ -34,9 +34,9 @@ export function checkAlerts(s, now) {
     const left = jobs.filter(j => forShift(j, x) && !done.has(j.id));
     if (left.length) add(`left:${x.id}:${x.ended}`, `${name(x.user_id)} finished with ${left.length} job${left.length > 1 ? 's' : ''} left`, `${left.map(j => j.title).join(', ')}.${x.end_note ? ` They said: ${x.end_note}` : ''}`);
   }
-  // These can wait for a sensible time of day.
+  // These can wait for a sensible time of day. Most recalls won't be for anything the shop sells, so only a likely match is worth a buzz.
   const awake = at >= 7 * 60 && at < 21 * 60, nice = x => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(new Date(x + 'T12:00:00Z'));
-  if (set.recalls && awake) for (const r of s.all('recalls', { status: 'new' })) if (r.created >= addDays(d, -3)) add(`recall:${r.ref}`, `${r.kind}: ${r.title}`.slice(0, 140), `${r.match ? `${r.match}. ` : ''}Open the app to say if you sell it.`);
+  if (set.recalls && awake) for (const r of s.all('recalls', { status: 'new' })) if (r.match && r.created >= addDays(d, -3)) add(`recall:${r.ref}`, `${r.kind}: ${r.title}`.slice(0, 140), `${r.match}. Open the app to get it checked.`);
   if (set.weather && awake) for (const w of weatherTips(weatherOf(s), set, d)) if (w.from <= addDays(d, 4)) {
     const order = orderBefore(s.all('jobs'), d, w.from), ends = mondayOf(w.from);
     if (s.get('alerts', { key: `weather:${w.kind}:${addDays(ends, -7)}` })?.date >= addDays(w.from, -4)) continue; // the same spell, seen again

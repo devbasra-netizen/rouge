@@ -1,13 +1,13 @@
 // The demo: the real rules running in the browser on sample data.
 // Changes are kept on this device only, so the staff page and the admin page share them.
-import { memoryStore, DEFAULT_HOURS } from './schema.js?v=d27c739b12';
-import { run, state } from './actions.js?v=d27c739b12';
-import { checkAlerts } from './alerts.js?v=d27c739b12';
-import { ask, assistantState, claude, quick, record } from './assistant.js?v=d27c739b12';
-import { calendarFile } from './calendar.js?v=d27c739b12';
-import { FORECAST, RECALLS, findProduct, keepRecalls, keepWeather, readForecast, readRecalls } from './feeds.js?v=d27c739b12';
-import { guess } from './invoice-text.js?v=d27c739b12';
-import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=d27c739b12';
+import { memoryStore, DEFAULT_HOURS } from './schema.js?v=70abd01149';
+import { run, state } from './actions.js?v=70abd01149';
+import { checkAlerts } from './alerts.js?v=70abd01149';
+import { ask, assistantState, claude, quick, record } from './assistant.js?v=70abd01149';
+import { calendarFile } from './calendar.js?v=70abd01149';
+import { FORECAST, RECALLS, findProduct, keepRecalls, keepWeather, readForecast, readRecalls } from './feeds.js?v=70abd01149';
+import { guess } from './invoice-text.js?v=70abd01149';
+import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=70abd01149';
 
 const KEY = 'bierley-demo-7', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };

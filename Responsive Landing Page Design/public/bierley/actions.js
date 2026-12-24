@@ -1,8 +1,8 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=d27c739b12';
-import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=d27c739b12';
-import { weatherOf } from './feeds.js?v=d27c739b12';
-import { DEFAULT_HOURS } from './schema.js?v=d27c739b12';
+import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=70abd01149';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=70abd01149';
+import { weatherOf } from './feeds.js?v=70abd01149';
+import { DEFAULT_HOURS } from './schema.js?v=70abd01149';
 
 export class Refused extends Error {}
 const no = msg => { throw new Refused(msg); };
