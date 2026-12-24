@@ -1,6 +1,8 @@
-import { api } from './api.js?v=0574d474ef';
-import { BRAND } from './brand.js?v=0574d474ef';
-import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0574d474ef';
+import { api } from './api.js?v=0e52e64829';
+import { BRAND } from './brand.js?v=0e52e64829';
+import { startCamera } from './scan.js?v=0e52e64829';
+import { orderBefore, weatherTips } from './weather.js?v=0e52e64829';
+import { AREAS, DAYS, addDays, cashTaken, clock as t12, dow, forShift, gaps, goodBarcode, jobsFor, leaveYear, mins, mondayOf, openOn, overlaps, restWarnings, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0e52e64829';
 
 /* ---------- small helpers ---------- */
 const $ = q => document.querySelector(q);
@@ -22,7 +24,7 @@ const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[
 const chev = h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
 /* ---------- state ---------- */
-let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null, pending = null, typed = '';
+let S, week, tab = 'today', page = null, picked = null, mineOnly = false, hoursView = null, moneyTab = 'takings', found = null, query = '', scan = null, boardDay = null, seenAlert = null, device = null, pending = null, typed = '', scanMode = 'waste', camera = null, lastScan = null;
 const own = () => S.me.role === 'owner';
 const who = id => S.staff.find(u => u.id === id)?.name ?? 'Former staff';
 const active = () => S.staff.filter(u => u.active);
@@ -159,7 +161,7 @@ function askPage() {
   const more = ['Plan next week’s rota and share the hours out fairly', 'Write a friendly notice about keeping phones away on shift', 'What are we spending the most on this month?'];
   return h`<div class="top"><h1>Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}${p.call_me ? `, ${p.call_me}` : ''}</h1></div>
   <div class="askcols"><div>
-    ${a.brief.length ? h`<details class="panel brief" ${a.chat.length || pending ? '' : 'open'}><summary><h2>Right now</h2><span class="tag bad">${a.brief.length}</span></summary>${a.brief.slice(0, 6).map(x => h`<button data-tab="${x.tab}"><span>${x.text}</span>${chev}</button>`)}</details>` : h`<section class="panel"><p>Nothing needs you right now.</p></section>`}
+    ${a.brief.length ? h`<details class="panel brief" ${a.chat.length || pending ? '' : 'open'}><summary><h2>Right now</h2><span class="tag bad">${a.brief.length}</span></summary>${a.brief.slice(0, 6).map(x => h`<button ${x.page ? h`data-page="${x.page}"` : h`data-tab="${x.tab}"`}><span>${x.text}</span>${chev}</button>`)}</details>` : h`<section class="panel"><p>Nothing needs you right now.</p></section>`}
     <div class="chat">${a.chat.map(m => say(m, m.plan_id && plan(m.plan_id) ? planCard(plan(m.plan_id)) : ''))}
       ${pending ? h`${say({ role: 'user', text: pending.q })}<div class="msg assistant working" role="status">${pending.step}<i></i></div>` : ''}<div id="chatend"></div></div>
     <div class="asks">${todo.map(([k, l]) => h`<button ${['holiday', 'sick'].includes(k) ? h`data-form="${k}"` : h`data-act="quick" data-kind="${k}"`}>${l}</button>`)}${a.on ? more.map(l => h`<button data-act="say">${l}</button>`) : ''}</div>
@@ -169,7 +171,7 @@ function askPage() {
     ${a.chat.length ? h`<div class="acts" style="margin:12px 0"><button class="link" data-act="clearChat" data-sure="Tap again to clear">Clear chat</button>${api.demo && a.on ? h`<button class="link" data-act="forgetKey" style="margin-left:14px">Remove my key</button>` : ''}</div>` : ''}
   </div>
   <form class="panel" data-form-act="saveProfile"><h2>What I know about you</h2>${field('What should I call you?', 'call_me', 'text', p.call_me, h`maxlength="30"`)}${pick('Who’s in charge when you’re away?', 'in_charge', [['', 'Nobody set'], ...active().filter(u => u.role !== 'owner').map(u => [u.id, u.name])], p.in_charge)}<label>Things to remember<span class="hint">One on each line. I use these every time you ask me something.</span><textarea name="notes" rows="6" maxlength="3000">${p.notes}</textarea></label>${pick('How should I answer?', 'length', [['short', 'Short and to the point'], ['detail', 'With the reasons']], p.length)}<p class="err" role="alert"></p><button class="btn line">Save</button>
-    <p class="small soft" style="margin-top:14px">I can see the rota, jobs, takings and invoices. I can’t see phone numbers, passwords or the Post Office’s system, and I can’t pay anyone.</p></form></div>`;
+    <p class="small soft" style="margin-top:14px">I can see the rota, jobs, takings, invoices, dates, waste and the forecast. I can’t see phone numbers, passwords or the Post Office’s system, and I can’t pay anyone.</p></form></div>`;
 }
 const showEnd = () => $('#chatend')?.scrollIntoView({ block: 'center' });
 async function sendAsk(q) {
@@ -190,12 +192,14 @@ function shiftScreen(s) {
   const over = jobsOn(d).filter(j => !j.user_id && j.area === s.area && !tickOf(j, d) && !all.includes(j) && j.due && mins(j.due) <= mins(s.start)), [first, ...rest] = left;
   const line = j => h`<button class="check" data-act="tickJob" data-id="${j.id}" aria-pressed="${!!tickOf(j, d)}"><i></i><span><strong>${j.title}</strong>${j.details && !tickOf(j, d) ? h`<br>${j.details}` : ''}<br><span class="small ${jobState(j, d) === 'missed' ? 'bad' : 'soft'}">${tickOf(j, d) ? `Done ${t12(tickOf(j, d).time)}${tickOf(j, d).user_id !== S.me.id ? ` by ${who(tickOf(j, d).user_id)}` : ''}` : timeLeft(j)}</span></span></button>`;
   return h`${demoBar()}<div class="shift"><div class="bartop"><span><strong>${S.me.name}</strong>, ${AREAS[s.area]} until ${t12(s.end)}</span><span class="small">Started ${t12(s.started)}</span></div>
-    <h1>Put your phone away</h1><p class="lead">Get these jobs done. Only pick it up to tick one off.</p>
+    <h1>Put your phone away</h1><p class="lead">Get these jobs done. Only pick it up to tick one off or scan something.</p>
     ${all.length ? h`<p class="count"><strong>${did.length} of ${all.length}</strong> done</p>${segments(all, d)}` : ''}
     <div class="shiftcols"><div>${first ? h`<section class="nextjob ${jobState(first, d)}"><h2>Do this next</h2><p class="what">${first.title}</p>${first.details ? h`<p class="how">${first.details}</p>` : ''}<p class="by">${timeLeft(first)}</p><button class="btn" data-act="tickJob" data-id="${first.id}">I’ve done this</button></section>`
       : h`<section class="nextjob"><h2>${all.length ? 'All your jobs are done' : 'No jobs set for this shift'}</h2><p class="how">Look after customers and keep the ${s.area === 'po' ? 'counter' : 'shelves'} tidy until ${t12(s.end)}.</p></section>`}
       ${rest.length ? h`<section class="card"><h2>After that</h2>${rest.map(line)}</section>` : ''}</div>
     <div>${over.length ? h`<section class="card"><h2>Left over from earlier</h2>${over.map(line)}</section>` : ''}
+      ${S.dates.length ? h`<section class="card"><h2>Check these dates</h2>${S.dates.map(dateRow)}</section>` : ''}
+      <section class="card"><h2>Out of date, damaged or going off soon?</h2><p>Scan it so it’s counted.</p><button class="btn" data-form="stock" style="margin:12px 0 4px">Scan a barcode</button>${S.waste.map(wasteRow)}</section>
       ${did.length ? h`<section class="card"><h2>Done</h2>${did.map(line)}</section>` : ''}
       ${S.notices[0] ? h`<section class="card"><h2>${S.notices[0].title}</h2><p style="white-space:pre-line">${S.notices[0].body}</p></section>` : ''}</div></div>
     ${S.now.time >= s.end ? h`<p style="margin:6px 0 4px">Your shift ended at ${t12(s.end)}. Finish it before you go.</p>` : ''}<button class="btn line finish" data-form="finish" data-id="${s.id}">Finish shift</button></div>`;
@@ -206,6 +210,59 @@ async function shutter(change) {
   const el = document.createElement('div'); el.className = 'shutter'; el.setAttribute('aria-hidden', 'true'); document.body.append(el);
   const roll = (from, to, ms) => el.animate([{ transform: `translateY(${from})` }, { transform: `translateY(${to})` }], { duration: ms, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' }).finished;
   try { await roll('-101%', '0', 420); await change(); scrollTo(0, 0); await roll('0', '-101%', 620); } finally { el.remove(); }
+}
+
+/* ---------- dates, waste, recalls and weather ---------- */
+const dateTag = x => { const n = x.date < S.now.date ? 'Past it' : x.date === S.now.date ? 'Today' : x.date === addDays(S.now.date, 1) ? 'Tomorrow' : day(x.date); return h`<span class="tag ${x.date < S.now.date ? 'bad' : x.date === S.now.date ? 'wait' : ''}">${n}</span>`; };
+const dateRow = x => { const over = x.date < S.now.date && x.kind === 'use_by', says = `${x.kind === 'use_by' ? 'Use by' : 'Best before'} ${day(x.date)}`;
+  return h`<div class="row"><div><strong>${x.qty} × ${x.name}</strong><br><span class="small ${over ? 'bad' : 'soft'}">${says}${over ? '. It can’t be sold' : ''}</span></div>${dateTag(x)}<button class="link" data-form="date" data-id="${x.id}" aria-label="Check ${x.name}">Check</button></div>`; };
+const wasteRow = w => h`<div class="row"><div>${w.qty} × ${w.name}<br><span class="small soft">${own() ? `${w.date === S.now.date ? 'Today' : day(w.date)}, ${t12(w.time)}, ${who(w.user_id)}. ` : 'Thrown away. '}${w.reason}</span></div>${own() ? h`<span class="num">${w.cost_pence == null ? 'No cost' : gbp(w.cost_pence * w.qty)}</span>` : ''}<button class="link" data-act="undoWaste" data-id="${w.id}" data-sure="Tap again">${own() ? 'Remove' : 'Undo'}</button></div>`;
+function recallCard(r) {
+  const job = r.job_id && S.jobs.find(j => j.id === r.job_id), t = job && tickOf(job, job.date), full = r.status === 'new' || r.status === 'job';
+  return h`<div class="recall"><p><span class="tag ${r.status === 'new' ? 'bad' : ''}">${r.kind}</span> <span class="small soft">${day(r.created)}</span></p><h3>${r.title}</h3>
+    ${full ? h`<p>${r.why}</p>${r.products.length ? h`<ul>${r.products.map(p => h`<li><strong>${p.name}</strong>${p.size ? `, ${p.size}` : ''}${p.lots ? h`<br><span class="small">${p.lots}</span>` : ''}</li>`)}</ul>` : ''}` : ''}
+    ${r.status === 'new' && r.match ? h`<p class="said"><strong>You may sell this.</strong> ${r.match}.</p>` : ''}
+    ${r.status === 'job' ? h`<p class="said">${t ? `Checked by ${who(t.user_id)}, ${t12(t.time)}` : job ? `On the jobs list for ${job.date === S.now.date ? 'today' : day(job.date)}, by ${t12(job.due)}` : 'The job was deleted'}</p>` : r.status === 'clear' ? h`<p class="small soft">Not sold here</p>` : ''}
+    ${r.status === 'new' || r.url ? h`<div class="acts">${r.status === 'new' ? h`<button class="btn" data-act="answerRecall" data-id="${r.id}" data-ok="1">Get it checked</button><button class="btn line" data-act="answerRecall" data-id="${r.id}">We don’t sell it</button>` : ''}${r.url ? h`<a class="link" href="${r.url}" target="_blank" rel="noopener">Official notice</a>` : ''}</div>` : ''}</div>`;
+}
+const CLOUD = 'M7 14.500h10.500a3.800 3.800 0 0 0 .4-7.500 5.800 5.800 0 0 0-11.200-.7A4.200 4.200 0 0 0 7 14.500z';
+const SKY = {
+  sun: ['Sunny', 'M12 7.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19'],
+  mixed: ['Sun and cloud', 'M8 4V2.500M3.800 6.200L2.700 5.100M2.500 10H1M12.200 6.200l1.100-1.100M5 12.500a3.600 3.600 0 1 1 6-3.900M8 20h9.500a3.500 3.500 0 0 0 .4-7 5 5 0 0 0-9.600-.8A3.900 3.900 0 0 0 8 20z'],
+  cloud: ['Cloudy', 'M7 18.500h10.500a4 4 0 0 0 .4-8 6 6 0 0 0-11.500-.9A4.500 4.500 0 0 0 7 18.500z'],
+  rain: ['Rain', CLOUD + 'M8 18l-1 3M12.500 18l-1 3M17 18l-1 3'], snow: ['Snow', CLOUD + 'M7.500 18.500h.01M12 18.500h.01M16.500 18.500h.01M9.700 21.500h.01M14.200 21.500h.01'],
+  storm: ['Thunder', CLOUD + 'M13 11l-3 5h4l-3 5.500'], fog: ['Fog', 'M7 13h10.500a3.800 3.800 0 0 0 .4-7.500 5.800 5.800 0 0 0-11.200-.7A4.200 4.200 0 0 0 7 13zM4 17h16M7 20.500h10'],
+};
+const skyTips = () => own() ? weatherTips(S.weather, S.alerts, S.now.date).map(t => ({ ...t, order: ['hot', 'snow', 'frost'].includes(t.kind) ? orderBefore(S.jobs, S.now.date, t.from) : null, added: S.jobs.some(j => j.title === t.job && (j.until || j.date) >= S.now.date) })) : [];
+function weatherPanel() {
+  const w = S.weather, tips = skyTips(); if (!w) return '';
+  return h`<section class="panel"><h2>Weather at the shop</h2><div class="sky">${w.days.filter(d => d.date >= S.now.date).slice(0, 6).map(d => h`<div class="${tips.some(t => d.date >= t.from && d.date <= t.to) ? 'mark' : ''}"><span>${d.date === S.now.date ? 'Today' : fmt(d.date, { weekday: 'short' })}</span><svg viewBox="0 0 24 24" role="img" aria-label="${SKY[d.look][0]}"><path d="${SKY[d.look][1]}"/></svg><strong>${d.max}°</strong><span class="soft">${d.min}°</span></div>`)}</div>
+    ${tips.map(t => h`<div class="row"><div><strong>${t.title}</strong><br>${t.tip}${t.order ? ` Your next order is ${t.order === S.now.date ? 'today' : day(t.order)}.` : ''}</div>${t.added ? h`<span class="tag">Job added</span>` : h`<button class="link" data-form="job" data-tip="${t.kind}">Add a job</button>`}</div>`)}
+    <p class="small soft credit">${w.sample ? 'A made-up forecast, to show how it works.' : h`Forecast from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>.`}${api.demo ? h` <button class="link" data-act="hotWeek">${w.sample === 'hot' ? 'Back to this week' : 'Show a hot weekend'}</button>` : ''}</p></section>`;
+}
+function recallPanel() {
+  const l = S.recalls.filter(r => r.status === 'new').sort((a, b) => !!b.match - !!a.match); if (!l.length) return '';
+  return h`<section class="panel alarm"><h2>${plural(l.length, 'food recall')} to answer</h2><div class="recalls">${l.slice(0, 2).map(recallCard)}</div>${l.length > 2 ? h`<button class="link" data-page="stock">See all ${l.length}</button>` : ''}</section>`;
+}
+function stockPage() {
+  const wk = mondayOf(S.now.date), now = S.waste.filter(w => w.date >= wk), last = S.waste.filter(w => w.date >= addDays(wk, -7) && w.date < wk), cost = l => sum(l, w => (w.cost_pence || 0) * w.qty);
+  const by = {}; for (const w of S.waste.filter(w => w.date >= addDays(S.now.date, -28))) { const k = by[w.name] ??= { name: w.name, qty: 0, cost: 0 }; k.qty += w.qty; k.cost += (w.cost_pence || 0) * w.qty; }
+  const top = Object.values(by).sort((a, b) => b.cost - a.cost || b.qty - a.qty).slice(0, 5), blank = S.products.filter(p => p.cost_pence == null).length, checked = r => { const j = S.jobs.find(j => j.id === r.job_id); return !j || tickOf(j, j.date); }, fresh = S.recalls.filter(r => r.status === 'new'), doing = S.recalls.filter(r => r.status === 'job' && !checked(r)), rest = S.recalls.filter(r => !fresh.includes(r) && !doing.includes(r));
+  return h`<button class="btn" data-form="stock" style="margin-bottom:14px">Scan a barcode</button><div class="cols"><div>
+    <section class="panel"><h2>Dates to check</h2>${S.dates.length ? S.dates.map(dateRow) : h`<p>Nothing on the list. Staff add dates by scanning while they’re on shift.</p>`}</section>
+    <section class="panel"><h2>Thrown away</h2><dl class="figs"><div><dt>This week</dt><dd>${gbp(cost(now))}</dd></div><div><dt>Last week</dt><dd>${gbp(cost(last))}</dd></div></dl>${blank ? h`<p class="small soft">${plural(blank, 'product')} ${blank === 1 ? 'has' : 'have'} no cost set, so the real figure could be higher.</p>` : ''}
+      ${top.length ? h`<h3 style="margin-top:14px">Most in the last four weeks</h3>${top.map(k => h`<div class="row"><div>${k.name}<br><span class="small soft">${k.qty} thrown away</span></div><span class="num">${k.cost ? gbp(k.cost) : 'No cost'}</span></div>`)}` : h`<p style="margin-top:8px">Nothing logged yet.</p>`}${S.waste.length ? h`<details class="fold"><summary>Everything logged</summary>${S.waste.slice(0, 60).map(wasteRow)}</details>` : ''}</section></div>
+  <div><section class="panel"><h2>Food recalls</h2>${fresh.length || doing.length ? [...fresh, ...doing].map(recallCard) : h`<p>No new recalls to answer.</p>`}${rest.length ? h`<details class="fold"><summary>Earlier recalls</summary>${rest.map(recallCard)}</details>` : ''}<p class="small soft credit">From the Food Standards Agency, under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">Open Government Licence v3.0</a>. Your suppliers may tell you about others.</p></section>
+    <section class="panel"><h2>Products</h2>${S.products.length ? h`<p class="soft">Set what each one costs you, so waste shows in pounds.</p>${S.products.slice().sort((a, b) => (a.cost_pence != null) - (b.cost_pence != null)).slice(0, 200).map(p => h`<div class="row"><div>${p.name}${p.barcode ? h`<br><span class="small soft num">${p.barcode}</span>` : ''}</div><button class="link" data-form="product" data-id="${p.id}">${p.cost_pence == null ? 'Set cost' : gbp(p.cost_pence)}</button></div>`)}` : h`<p>Products are added the first time they’re scanned.</p>`}</section></div></div>`;
+}
+const stepper = (label, name, value, max, hint, min = 1) => h`<div class="step"><label for="step-${name}">${label}${hint && h`<span class="hint">${hint}</span>`}</label><div><button type="button" data-act="step" data-by="-1" aria-label="One fewer">−</button><input id="step-${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${value}" required><button type="button" data-act="step" data-by="1" aria-label="One more">+</button></div></div>`;
+const stopCamera = () => { camera?.stop(); camera = null; };
+async function lookup(v) {
+  v = v.trim(); const code = goodBarcode(v);
+  if (!v) throw new Error('Enter the number, or what it is.');
+  if (!code && /^[\d\s-]{5,}$/.test(v)) throw new Error('That barcode number isn’t right. Check it and try again.');
+  const from = $('#sheet form'), p = code ? await api.product(code) : { barcode: '', name: v, known: false };
+  if (from.isConnected) { lastScan = p.barcode; FORMS.scanned(p); } // unless it was closed while looking
 }
 
 const noticePanel = n => n && h`<section class="panel"><h2>${n.title}</h2><p style="white-space:pre-line">${n.body}</p><div class="row" style="padding-bottom:0"><div class="small soft">Posted ${day(n.date)}</div>${own() ? h`<button class="link" data-form="notice" data-id="${n.id}">Edit</button>` : ''}</div></section>`;
@@ -237,12 +294,13 @@ function ownerToday() {
   const n = pendingCount(), nw = addDays(mondayOf(d), 7), till = S.takings[0], late = S.invoices.filter(i => !i.paid && i.due_date && i.due_date <= addDays(d, 7));
   if (late.length) warn.push(`${plural(late.length, 'invoice')} to pay by ${day(addDays(d, 7))}, ${gbp(late.reduce((n, i) => n + i.total, 0))} in total.`);
   if (!S.published.includes(nw)) warn.push('Next week’s rota has not been published.');
+  const gone = S.dates.filter(x => x.date < d); if (gone.length) warn.push(`Past the date and still on the list: ${gone.map(x => x.name).join(', ')}.`);
   return h`<div class="top"><h1>${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}</h1></div>
   ${warn.length ? h`<ul class="warn">${warn.map(w => h`<li>${w}</li>`)}</ul>` : ''}
-  <div class="cols"><div>${shiftsPanel(d) || h`<section class="panel"><h2>Shifts today</h2><p>Nobody is on the rota today.</p></section>`}
+  ${recallPanel()}<div class="cols"><div>${shiftsPanel(d) || h`<section class="panel"><h2>Shifts today</h2><p>Nobody is on the rota today.</p></section>`}
     <section class="panel"><h2>Waiting for you</h2>${n ? h`<p>${plural(n, 'request')} from staff.</p><button class="btn" data-tab="requests" style="margin-top:12px">Look at requests</button>` : h`<p>No requests from staff.</p><button class="link" data-tab="requests">See or add time off</button>`}</section>
     <section class="panel"><h2>Last takings</h2>${till ? tillRow(till) : h`<p>No takings yet.</p>`}<button class="btn line" data-form="takings" style="margin-top:8px">Add takings</button></section></div>
-  <div>${jobsPanel()}${noticePanel(S.notices[0])}</div></div>`;
+  <div>${jobsPanel()}${weatherPanel()}${noticePanel(S.notices[0])}</div></div>`;
 }
 
 /* ---------- rota ---------- */
@@ -267,7 +325,7 @@ function rota() {
   return h`<div class="top"><h1>Rota</h1>${own() ? h`<span class="tag ${pub ? 'ok' : 'wait'}">${pub ? 'Published' : 'Draft, staff can’t see it'}</span>`
     : h`<div class="seg"><button data-act="mine" data-on="" aria-pressed="${!mineOnly}">Everyone</button><button data-act="mine" data-on="1" aria-pressed="${mineOnly}">Just me</button></div>`}</div>
   ${weekBar()}
-  ${own() ? h`<div class="tools"><button class="btn" data-act="publish">${pub ? 'Hide from staff' : 'Publish week'}</button>${any ? '' : h`<button class="btn line" data-act="copyWeek">Copy last week</button>`}</div>` : ''}
+  ${own() ? h`<div class="tools"><button class="btn" data-act="publish">${pub ? 'Hide from staff' : 'Publish week'}</button>${any ? '' : h`<button class="btn line" data-act="copyWeek">Copy last week</button>`}</div>` : h`<div class="tools"><button class="btn line" data-form="calendar">Put my shifts in my calendar</button></div>`}
   ${warn.length ? h`<ul class="warn">${warn.map(w => h`<li>${w}</li>`)}</ul>` : ''}
   ${!own() && !pub ? h`<section class="panel"><h2>Not published yet</h2><p>This week will show here when the rota is ready.</p></section>`
   : mineOnly && !own() ? h`<section class="panel">${mine.length ? h`${mine.map(shiftRow)}<div class="row"><strong>Paid hours</strong><strong class="num">${hrs(total(mine))}</strong></div>` : h`<p>You have no shifts this week.</p>`}</section>`
@@ -390,22 +448,23 @@ const DEVICE = {
 const alertsPage = () => { const a = S.alerts, tick = (n, l) => h`<label class="tick"><input type="checkbox" name="${n}" ${a[n] ? 'checked' : ''}>${l}</label>`;
   return h`<div class="cols"><div><section class="panel"><h2>This device</h2>${device ? DEVICE[device]() : h`<p class="soft">Checking</p>`}
     ${S.push.devices.length ? h`<h3 style="margin-top:16px">Getting alerts</h3>${S.push.devices.map(d => h`<div class="row"><div>${d.label}<br><span class="small soft">Since ${day(d.date)}</span></div><button class="link" data-act="removeDevice" data-id="${d.id}">Remove</button></div>`)}` : ''}</section>
-  <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
+  <form class="panel" data-form-act="saveAlerts"><h2>Alert me when</h2>${tick('missed', 'A job isn’t ticked off in time')}${pick('How long after the deadline', 'grace', [[0, 'Straight away'], [15, '15 minutes'], [30, '30 minutes'], [60, 'An hour']], a.grace)}${tick('late', 'Someone hasn’t started their shift')}${pick('How long after the start time', 'late_min', [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']], a.late_min)}${tick('left', 'Someone finishes with jobs not done')}${tick('recalls', 'A food recall comes out')}${tick('dates', 'Something is past its use-by date')}${tick('weather', 'The weather could change what sells')}${pick('Count it as hot from', 'hot', [20, 22, 25, 28].map(n => [n, `${n}°`]), a.hot)}<p class="err" role="alert"></p><button class="btn">Save alerts</button></form></div>
   <section class="panel"><h2>Recent alerts</h2>${S.alertLog.length ? S.alertLog.map(x => h`<div class="row"><div><strong>${x.title}</strong><br>${x.body}<br><span class="small soft">${x.date === S.now.date ? 'Today' : day(x.date)}, ${t12(x.time)}</span></div></div>`) : h`<p>No alerts yet.</p>`}</section></div>`; };
 const PAGES = {
+  stock: ['Dates, waste and recalls', stockPage],
   alerts: ['Alerts', alertsPage],
   staff: ['Staff', () => h`<button class="btn" data-form="staff" style="margin-bottom:14px">Add staff member</button><section class="panel menu">${S.staff.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map(u => h`<button data-form="staff" data-id="${u.id}"><span><strong>${u.name}</strong>${u.role === 'owner' ? ' (owner)' : ''}<br><span class="small soft">${u.active ? [u.po_trained ? 'Shop and Post Office' : 'Shop', u.rate_pence != null && gbp(u.rate_pence) + ' an hour', u.holiday_days != null && `${u.holiday_days - leave(u).used} days’ holiday left`].filter(Boolean).join(', ') : 'Login turned off'}</span></span>${chev}</button>`)}</section>`],
   records: ['Training and documents', () => h`${own() ? h`<button class="btn" data-form="record" style="margin-bottom:14px">Add record</button>` : ''}<section class="panel">${S.records.length ? S.records.slice().sort((a, b) => (a.expiry_date || '9').localeCompare(b.expiry_date || '9')).map(r => { const e = r.expiry_date, bad = e && e <= addDays(S.now.date, 30); return h`<div class="row"><div><strong>${r.title}</strong><br>${own() ? who(r.user_id) + ', ' : ''}${r.kind.toLowerCase()}${r.note && h`<br><span class="small soft">${r.note}</span>`}</div>${e ? h`<span class="tag ${bad ? 'bad' : ''}">${e < S.now.date ? 'Ran out' : 'Until'} ${fmt(e, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}${own() ? h`<button class="link" data-form="record" data-id="${r.id}">Edit</button>` : ''}</div>`; }) : h`<p>No records yet.</p>`}</section><p class="soft">This keeps the dates and where each document is kept, not copies of the documents.</p>`],
   notices: ['Notices', () => h`${S.notices.length ? S.notices.map(noticePanel) : h`<p>No notices.</p>`}`],
   hours: ['Opening hours', () => h`<div class="cols"><section class="panel"><h2>Bank holidays and special days</h2><p class="soft">These replace the normal hours for one date.</p>${S.special.filter(x => x.date >= S.now.date).map(x => h`<div class="row"><div><strong>${x.label}</strong><br>${day(x.date)}<br><span class="small soft">${Object.keys(AREAS).map(a => `${AREAS[a]} ${x[a] ? `${t12(x[a][0])} to ${t12(x[a][1])}` : 'closed'}`).join(', ')}</span></div><button class="link" data-form="special" data-date="${x.date}">Change</button></div>`)}<button class="btn line" data-form="special" style="margin-top:10px">Add special day</button></section><form class="panel" data-form-act="saveHours">${Object.keys(AREAS).map(a => h`<h2 style="margin:6px 0">${AREAS[a]}</h2>${DAYS.map((n, i) => { const o = S.hours[a][i]; return h`<div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center;margin-bottom:8px"><span>${n.slice(0, 3)}</span><input type="time" name="${a}${i}a" value="${o?.[0]}" aria-label="${n} opens"><input type="time" name="${a}${i}b" value="${o?.[1]}" aria-label="${n} closes"></div>`; })}`)}<p class="soft" style="margin-bottom:14px">Leave both times blank for closed.</p><label>Holiday year starts in<select name="leave_start">${Array.from({ length: 12 }, (_, i) => h`<option value="${i + 1}" ${S.leave_start === i + 1 ? 'selected' : ''}>${fmt(`2026-${String(i + 1).padStart(2, '0')}-01`, { month: 'long' })}</option>`)}</select></label><p class="err" role="alert"></p><button class="btn">Save opening hours</button></form></div>`],
   activity: ['Activity', () => h`<section class="panel">${S.audit.length ? S.audit.map(a => h`<div class="row"><div>${a.what}<br><span class="small soft">${who(a.user_id)}, ${day(a.at.slice(0, 10))} at ${t12(a.at.slice(11))}</span></div></div>`) : h`<p>Owner changes will be listed here.</p>`}</section>`],
-  account: ['Your account', () => h`<div class="cols"><form class="panel" data-form-act="updateMe"><h2>${S.me.name}</h2><p style="margin-bottom:14px">Username: ${S.me.username}</p><label>Phone number<span class="hint">Only you and the owner can see this.</span><input name="phone" type="tel" value="${S.me.phone}" autocomplete="tel"></label><p class="err" role="alert"></p><button class="btn">Save phone number</button></form>${passwordForm('panel')}</div>`],
+  account: ['Your account', () => h`<div class="cols"><form class="panel" data-form-act="updateMe"><h2>${S.me.name}</h2><p style="margin-bottom:14px">Username: ${S.me.username}</p><label>Phone number<span class="hint">Only you and the owner can see this.</span><input name="phone" type="tel" value="${S.me.phone}" autocomplete="tel"></label><p class="err" role="alert"></p><button class="btn">Save phone number</button></form><div>${passwordForm('panel')}<section class="panel"><h2>Your shifts in your calendar</h2><p>They show up next to everything else in your phone’s calendar.</p><button class="btn line" data-form="calendar" style="margin-top:12px">Set it up</button></section></div></div>`],
 };
 const passwordForm = (cls, first) => h`<form class="${cls}" data-form-act="password">${first ? h`<h1>Choose your own password</h1><br>` : h`<h2>Change password</h2>`}<label>${first ? 'Temporary password' : 'Current password'}<input type="password" name="current" autocomplete="current-password" required></label><label>New password<span class="hint">At least 10 characters. Three random words works well.</span><input type="password" name="password" autocomplete="new-password" minlength="10" required></label><p class="err" role="alert"></p><button class="btn">Change password</button></form>`;
 function more() {
   if (page) return h`<button class="link" data-act="back">Back</button><div class="top" style="margin-top:4px"><h1>${PAGES[page][0]}</h1></div>${PAGES[page][1]()}`;
-  const list = own() ? ['staff', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
-  return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><strong>${PAGES[k][0]}</strong>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
+  const list = own() ? ['stock', 'staff', 'alerts', 'records', 'hours', 'activity', 'account'] : ['notices', 'records', 'account'];
+  return h`<div class="top"><h1>More</h1></div><section class="panel menu">${list.map(k => h`<button data-page="${k}"><span><strong>${PAGES[k][0]}</strong>${k === 'stock' && S.recalls.some(r => r.status === 'new') ? h` <span class="tag bad">${plural(S.recalls.filter(r => r.status === 'new').length, 'recall')}</span>` : ''}</span>${chev}</button>`)}</section><button class="btn line" data-act="signout">Sign out</button>`;
 }
 
 /* ---------- sheets ---------- */
@@ -415,6 +474,7 @@ const REQ = h`required`, MONEY = h`inputmode="decimal" step="0.01" min="0"`;
 const pounds = p => p == null ? '' : (p / 100).toFixed(2);
 const areaPick = v => pick('Where', 'area', Object.entries(AREAS), v);
 function sheet(title, body, action, id, button, del) {
+  stopCamera();
   $('#sheet').innerHTML = h`<form ${action ? h`data-form-act="${action}"` : ''} data-id="${id}"><div class="shead"><h2 id="sheet-title">${title}</h2><button type="button" class="link" data-act="close">Close</button></div>${body}<p class="err" role="alert"></p><div class="acts">${button && h`<button class="btn">${button}</button>`}${del}</div></form>`;
   if (!$('#sheet').open) $('#sheet').showModal();
 }
@@ -455,8 +515,41 @@ const FORMS = {
     const s = shiftOf(+id), left = jobsOn(s.date).filter(j => forShift(j, s) && !tickOf(j, s.date));
     sheet(left.length ? `${plural(left.length, 'job')} not done` : 'Finish your shift?', left.length ? h`<ul style="margin-bottom:14px">${left.map(j => h`<li class="row"><div><strong>${j.title}</strong>${j.due ? h`<br><span class="small soft">By ${t12(j.due)}</span>` : ''}</div></li>`)}</ul><label>Why not?<span class="hint">The owner will see this.</span><textarea name="end_note" rows="2" maxlength="200" required></textarea></label>` : h`<p style="margin-bottom:14px">All your jobs are done.</p>`, 'endShift', s.id, 'Finish shift');
   },
-  job({ id, date }) {
-    const j = S.jobs.find(x => x.id === +id) || { area: 'shop', repeat: 'once' }, d = date || S.now.date;
+  stock({ said, again }) {
+    sheet('Scan a barcode', h`${said ? h`<p class="said" role="status" style="margin:0 0 12px">${said}</p>` : ''}<div class="cam"><video playsinline muted></video><i></i><button type="button" data-act="light" hidden>Light</button></div><p id="camsay" class="soft" role="status" style="margin:10px 0 14px">Starting the camera</p>${field('Or type it in', 'code', 'text', '', h`maxlength="80" autocomplete="off" enterkeyhint="next"`, 'The number under the barcode, or what it is if there’s no barcode.')}`, 'lookup', null, 'Next');
+    const video = $('.cam video'), say = m => { if (video.isConnected) $('#camsay').textContent = m; };
+    startCamera(video, code => { say('Looking it up'); lookup(code).catch(e => say(e.message)); }, again && lastScan).then(c => {
+      if (!video.isConnected) return c.stop();
+      camera = c; $('.cam').classList.add('on'); say(again ? 'Scan the next one, or close this if you’re done.' : 'Hold the barcode inside the frame.'); if (c.light) $('.cam button').hidden = false;
+    }, e => { if (video.isConnected) { say(e.message); $('.cam').remove(); $('#sheet [name=code]').focus(); } });
+  },
+  scanned(p) {
+    const waste = scanMode === 'waste', f = $('#sheet form'), was = f?.dataset.formAct === 'saveScan' ? Object.fromEntries(new FormData(f)) : {}, name = was.name ?? p.name;
+    sheet(p.known ? p.name : 'What is it?', h`${p.known ? '' : field('Name and size', 'name', 'text', name, h`required maxlength="80" placeholder="Semi-skimmed milk 2 litres"`, p.barcode ? (p.name ? 'Check this is right. You only do this once.' : 'It’s new, so type it in. You only do this once.') : '')}
+      <div class="seg wide-seg" role="group" aria-label="What are you doing?"><button type="button" data-act="scanMode" data-mode="waste" aria-pressed="${waste}">Throwing it away</button><button type="button" data-act="scanMode" data-mode="date" aria-pressed="${!waste}">Adding its date</button></div>
+      ${stepper(waste ? 'How many?' : 'How many have this date?', 'qty', was.qty || 1, 999)}
+      ${waste ? pick('Why?', 'reason', ['Out of date', 'Damaged', 'Other'].map(x => [x, x]), was.reason) : h`<div class="two">${pick('It says', 'kind', [['use_by', 'Use by'], ['best_before', 'Best before']], was.kind)}${field('Date', 'date', 'date', was.date, h`required min="${S.now.date}"`)}</div>`}
+      <input type="hidden" name="barcode" value="${p.barcode}">`, 'saveScan', null, waste ? 'Log it' : 'Save date', h`<button type="button" class="btn line" data-form="stock" data-again="1">Scan again</button>`);
+    $('#sheet form').product = p;
+    if (!p.known && !name) $('#sheet [name=name]').focus();
+  },
+  date({ id }) {
+    const x = S.dates.find(x => x.id === +id), past = x.date < S.now.date, over = past && x.kind === 'use_by';
+    sheet(x.name, h`<p style="margin-bottom:14px">${x.qty} on the list, ${x.kind === 'use_by' ? 'use by' : 'best before'} ${day(x.date)}.${over ? ' Take any that are left off the shelf. They can’t be sold.' : past ? ' You can still sell these if they’re fine.' : ''}</p>${stepper('How many are you throwing away?', 'qty', over ? x.qty : 0, x.qty, 'Put 0 if they’ve all sold.', 0)}`, 'closeDate', x.id, 'Take off the list');
+  },
+  product({ id }) {
+    const p = S.products.find(x => x.id === +id);
+    sheet('Product', h`${field('Name and size', 'name', 'text', p.name, h`required maxlength="80"`)}${field('What one costs you (£)', 'cost', 'number', pounds(p.cost_pence), MONEY, 'The price you pay, not the shelf price. For a case, divide it by how many are in it.')}`, 'saveProduct', p.id, 'Save product');
+  },
+  calendar({ link }) {
+    if (api.demo) return sheet('Shifts in your calendar', h`<p>In the full version you tap one button and your shifts appear in your phone’s calendar. When the rota changes, your calendar changes too.</p><p style="margin:10px 0 14px">The demo can’t keep a live link, but this file opens in most calendars with ${S.me.name}’s sample shifts in it.</p>`, null, null, null, h`<button type="button" class="btn" data-act="calendarFile">Get the file</button>`);
+    if (!link) return sheet('Shifts in your calendar', h`<p style="margin-bottom:14px">${S.calendar ? `You made a link on ${day(S.calendar)}. If it’s stopped working or you’ve changed phone, make a new one. The old one will stop.` : 'Your shifts can show up next to everything else in your phone’s calendar, and change when the rota does.'}</p>`, null, null, null, h`<button type="button" class="btn" data-act="calendarLink">${S.calendar ? 'Make a new link' : 'Make my link'}</button>${S.calendar ? h`<button type="button" class="btn line" data-act="calendarOff" data-sure="Tap again to turn off">Turn it off</button>` : ''}`);
+    const live = link.replace(/^https?/, 'webcal');
+    sheet('Your link is ready', h`<h3>iPhone, iPad or Mac</h3><a class="btn" href="${live}" style="margin:8px 0 16px">Add to my calendar</a><h3>Android or Google Calendar</h3><p>Copy the link and open Google Calendar on a laptop. Under Other calendars, choose From URL and paste it in. It then shows on your phone too.</p><button type="button" class="btn line" data-act="copyLink" data-link="${link}" style="margin:8px 0 14px">Copy the link</button><p class="soft">Changes can take a few hours to show, or up to a day in Google. For a last-minute change, check the app. Keep the link to yourself: anyone who has it can see your shifts.</p>`);
+  },
+  job({ id, date, tip }) {
+    const w = tip && skyTips().find(t => t.kind === tip), before = w && addDays(w.from, -1), d = date || (w && before > S.now.date ? before : S.now.date);
+    const j = S.jobs.find(x => x.id === +id) || { area: 'shop', repeat: 'once', ...(w && { title: w.job, details: w.details, due: d > S.now.date ? (w.kind === 'frost' ? '07:00' : '12:00') : toTime(Math.min(1410, Math.ceil((nowMin() + 60) / 30) * 30)) }) };
     sheet(j.id ? 'Change job' : 'Add a job', h`${field('What needs doing', 'title', 'text', j.title, h`required maxlength="100"`)}<label>Details<span class="hint">Optional. Anything they need to know.</span><textarea name="details" rows="2" maxlength="500">${j.details}</textarea></label>
       <div class="two">${field('Day', 'date', 'date', d, h`required min="${S.now.date}"`)}${field('Done by', 'due', 'time', j.due, REQ)}</div>
       ${pick('Who does it', 'who', [['shop', 'Anyone in the shop'], ['po', 'Anyone on the Post Office counter'], ...S.staff.filter(u => u.active || u.id === j.user_id).sort((a, b) => shiftsOn(b.id, d).length - shiftsOn(a.id, d).length || a.name.localeCompare(b.name)).map(u => [u.id, u.name])], j.user_id || j.area)}
@@ -563,6 +656,13 @@ async function dropDevice() {
   await api.post('removeDevice', { endpoint: sub.endpoint }); await sub.unsubscribe();
 }
 const ACTIONS = {
+  step(d, b) { const i = b.parentNode.querySelector('input'); i.value = Math.min(+i.max, Math.max(+i.min, (+i.value || 0) + +d.by)); },
+  scanMode(d) { scanMode = d.mode; FORMS.scanned($('#sheet form').product); },
+  light: () => camera?.light?.(),
+  async hotWeek() { api.hotWeek(); await load(); },
+  async calendarLink() { const r = await api.post('calendarLink'); await load(); FORMS.calendar({ link: `${location.origin}/calendar/${r.extra.token}.ics` }); },
+  async copyLink(d) { await navigator.clipboard.writeText(d.link).catch(() => { throw new Error('Your browser blocked copying.'); }); toast('Link copied'); },
+  calendarFile() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([api.calendarFile()], { type: 'text/calendar' })); a.download = 'bierley-shifts.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3); },
   async quick(d) { await api.post('quickPlan', { kind: d.kind }); await load(); showEnd(); },
   say(d, b) { typed = b.textContent; render(); const t = $('.composer textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); },
   async forgetKey() { api.setKey(null); await load(); toast('Key removed'); },
@@ -628,6 +728,8 @@ document.addEventListener('submit', async e => {
       await api.post('quickPlan', { ...b, kind: name }); closeSheet(); await load(); showEnd(); return;
     }
     if (name === 'applyPlan') { b.keep = Object.keys(b).filter(k => /^k\d+$/.test(k) && b[k]).map(k => +k.slice(1)); await act(name, b); showEnd(); return; }
+    if (name === 'lookup') { await lookup(b.code); return; }
+    if (name === 'saveScan') { const r = await api.post(scanMode === 'waste' ? 'logWaste' : 'addDate', b); await load(); FORMS.stock({ said: r.message, again: true }); return; }
     if (name === 'findInvoices') { query = b.q; found = (await api.post(name, b)).extra; render(); btn.disabled = false; return; }
     if (name === 'saveInvoice' && scan) Object.assign(b, { file: scan.file, text: scan.text });
     if (name === 'endShift') { const x = await api.post(name, b); closeSheet(); tab = 'today'; await shutter(load); toast(x.message); return; }
@@ -648,6 +750,8 @@ document.addEventListener('input', e => {
 // Pick up other people's changes, but never while someone is part way through a form.
 const refresh = () => { if (!document.hidden && S && !pending && tab !== 'ask' && !$('#sheet').open && !document.activeElement?.matches('input,select,textarea')) load(); };
 document.addEventListener('visibilitychange', refresh);
+$('#sheet').addEventListener('close', () => { if ($('#sheet').open) return; stopCamera(); $('#sheet').innerHTML = ''; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && camera) closeSheet(); }); // never leave the camera on in the background
 setInterval(refresh, 30_000);
 // Tapping an alert opens the Jobs tab.
 const openJobs = () => { tab = 'board'; page = boardDay = null; if (S) render(); };

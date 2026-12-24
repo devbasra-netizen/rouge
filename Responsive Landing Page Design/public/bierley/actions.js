@@ -1,7 +1,8 @@
 // Everything staff and the owner can do. Permission checks live here, not in the browser.
-import { AREAS, addDays, dow, forShift, isDate, isTime, jobOn, mins, mondayOf, overlaps, takenIn, total, weekDays } from './rules.js?v=0574d474ef';
-import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=0574d474ef';
-import { DEFAULT_HOURS } from './schema.js?v=0574d474ef';
+import { AREAS, addDays, clock, dow, forShift, goodBarcode, isDate, isTime, jobOn, mins, mondayOf, openOn, overlaps, takenIn, toTime, total, weekDays } from './rules.js?v=0e52e64829';
+import { alertSettings, goodEndpoint, jobsOnDay } from './alerts.js?v=0e52e64829';
+import { weatherOf } from './feeds.js?v=0e52e64829';
+import { DEFAULT_HOURS } from './schema.js?v=0e52e64829';
 
 export class Refused extends Error {}
 const no = msg => { throw new Refused(msg); };
@@ -35,6 +36,7 @@ const nameOf = (s, id) => s.get('users', { id })?.name ?? 'Someone';
 
 const JOB_DAYS = 35; // how far back the notice board goes
 const brief = ({ text, ...r }) => r;
+export const onShift = (s, me, now) => me.role === 'owner' || s.all('shifts', { user_id: me.id, date: now.date }).some(x => x.started && !x.ended);
 
 export function state(s, me, now, week, ai = null) {
   const own = me.role === 'owner';
@@ -66,6 +68,13 @@ export function state(s, me, now, week, ai = null) {
     alertLog: own ? s.all('alerts').slice(-30).reverse().map(({ key, ...a }) => a) : [],
     push: own ? { key: JSON.parse(s.get('settings', { key: 'push_keys' })?.value || '{}').publicKey, devices: s.all('devices', { user_id: me.id }).map(d => ({ id: d.id, label: d.label, date: d.date, tail: d.endpoint.slice(-24) })) } : null,
     ai: own ? ai : null,
+    // Staff see what to check and what they've logged today. What things cost is for the owner.
+    dates: s.all('dates', { status: 'open' }).filter(x => own || x.date <= addDays(now.date, 2)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
+    waste: s.all('waste').filter(x => own ? x.date >= addDays(now.date, -60) : x.user_id === me.id && x.date === now.date).reverse().map(x => own ? x : { ...x, cost_pence: undefined }),
+    products: own ? s.all('products').sort((a, b) => a.name.localeCompare(b.name)) : [],
+    recalls: own ? s.all('recalls').sort((a, b) => b.created.localeCompare(a.created) || b.id - a.id).map(r => ({ ...r, products: JSON.parse(r.products) })) : [],
+    weather: own ? weatherOf(s) : null,
+    calendar: s.get('calendars', { user_id: me.id })?.date ?? null,
     audit: own ? s.all('audit').slice(-60).reverse() : [],
   };
 }
@@ -174,10 +183,89 @@ const STAFF = {
     s.insert('ticks', { job_id: j.id, date: now.date, time: now.time, user_id: me.id, late: j.due && now.time > j.due ? 1 : 0 });
     return 'Done';
   },
+  // Scanning. The name is only typed the first time a barcode is seen; after that the shop's own list is used.
+  logWaste(s, me, b, { now }) {
+    const p = scanned(s, me, b, now), qty = count(b.qty);
+    need(REASONS.includes(b.reason), 'Choose why it’s being thrown away.');
+    s.insert('waste', { date: now.date, time: now.time, barcode: p.barcode, name: p.name, qty, reason: b.reason, cost_pence: p.cost_pence, user_id: me.id });
+    // Take the same number off the dates list, oldest first.
+    let left = qty;
+    for (const x of s.all('dates', { status: 'open' }).filter(x => same(x, p) && x.date <= now.date).sort((x, y) => x.date.localeCompare(y.date))) {
+      if (!left) break; const n = Math.min(left, x.qty); left -= n;
+      s.update('dates', x.id, n === x.qty ? { status: 'binned' } : { qty: x.qty - n });
+    }
+    return `Logged ${qty} × ${p.name}`;
+  },
+  undoWaste(s, me, b, { now }) {
+    const w = s.get('waste', { id: b.id });
+    need(w && (me.role === 'owner' || (w.user_id === me.id && w.date === now.date)), 'You can only undo your own from today.');
+    s.remove('waste', w.id);
+    return 'Removed';
+  },
+  addDate(s, me, b, { now }) {
+    const p = scanned(s, me, b, now), qty = count(b.qty);
+    need(isDate(b.date), 'Enter the date on the packet.');
+    need(b.date >= now.date, 'That date has gone. Log it as thrown away instead.');
+    need(b.date <= addDays(now.date, 400), 'Check the date. That’s over a year away.');
+    need(['use_by', 'best_before'].includes(b.kind), 'Choose use by or best before.');
+    // Counting the same thing again replaces the old count.
+    const old = s.all('dates', { status: 'open', date: b.date }).find(x => same(x, p) && x.kind === b.kind);
+    old ? s.update('dates', old.id, { qty, user_id: me.id }) : s.insert('dates', { barcode: p.barcode, name: p.name, qty, date: b.date, kind: b.kind, user_id: me.id, status: 'open' });
+    return `Saved ${qty} × ${p.name}`;
+  },
+  // Something on the dates list has been dealt with: some thrown away, or none if it all sold.
+  closeDate(s, me, b, { now }) {
+    const x = s.get('dates', { id: b.id });
+    need(onShift(s, me, now), 'Start your shift first.');
+    need(x?.status === 'open', 'Someone has already dealt with that one.');
+    const n = Number(b.qty || 0); need(Number.isInteger(n) && n >= 0 && n <= x.qty, `Enter a number up to ${x.qty}.`);
+    s.update('dates', x.id, { status: n ? 'binned' : 'sold' });
+    if (n) s.insert('waste', { date: now.date, time: now.time, barcode: x.barcode, name: x.name, qty: n, reason: 'Out of date', cost_pence: s.all('products').find(p => same(p, x))?.cost_pence ?? null, user_id: me.id });
+    return n ? `Logged ${n} × ${x.name}` : 'Taken off the list';
+  },
+  // A private address that a phone calendar can follow. Only a fingerprint of it is kept, so it can't be read back.
+  calendarLink(s, me, b, { now, secret }) {
+    const { token, print } = secret(), old = s.get('calendars', { user_id: me.id });
+    old ? s.update('calendars', old.id, { token: print, date: now.date }) : s.insert('calendars', { user_id: me.id, token: print, date: now.date });
+    return ['Your calendar link is ready', { token }];
+  },
+  calendarOff(s, me) { s.all('calendars', { user_id: me.id }).forEach(c => s.remove('calendars', c.id)); return 'Calendar link turned off'; },
   updateMe(s, me, b) { s.update('users', me.id, { phone: optional(b.phone, 30) }); return 'Phone number saved'; },
 };
 
+const REASONS = ['Out of date', 'Damaged', 'Other'];
+const count = v => { const n = Number(v); need(Number.isInteger(n) && n >= 1 && n <= 999, 'Enter how many, from 1 to 999.'); return n; };
+const same = (a, b) => b.barcode ? a.barcode === b.barcode : !a.barcode && a.name.toLowerCase() === b.name.toLowerCase();
+function scanned(s, me, b, now) {
+  need(onShift(s, me, now), 'Start your shift first.');
+  const barcode = b.barcode ? goodBarcode(b.barcode) ?? no('That barcode number isn’t right. Check it and try again.') : null;
+  const known = barcode ? s.get('products', { barcode }) : s.all('products').find(p => same(p, { name: String(b.name ?? '') }));
+  if (known) return known;
+  const p = { barcode, name: text(b.name, 80, 'what it is'), cost_pence: null };
+  s.insert('products', p); return p;
+}
+
 const OWNER = {
+  saveProduct(s, me, b) {
+    const p = s.get('products', { id: b.id }) || no('That product has been removed.'), name = text(b.name, 80, 'a name');
+    const cost_pence = b.cost === '' || b.cost == null ? null : pence(b.cost, 'the cost');
+    s.update('products', p.id, { name, cost_pence });
+    for (const t of ['dates', 'waste']) for (const x of s.all(t).filter(x => same(x, p))) s.update(t, x.id, { name, ...(t === 'waste' && x.cost_pence == null ? { cost_pence } : {}) });
+    return ['Product saved', `Changed ${name}${cost_pence == null ? '' : `, costs £${(cost_pence / 100).toFixed(2)}`}`];
+  },
+  // The owner says whether the shop sells something that has been recalled. If it might, it becomes a job for today.
+  answerRecall(s, me, b, ctx) {
+    const r = s.get('recalls', { id: b.id }) || no('That recall has gone.');
+    if (!b.ok) { s.update('recalls', r.id, { status: 'clear', job_id: null }); return ['Marked as not sold here', `Food recall, not sold here: ${r.title}`]; }
+    const { now } = ctx, hours = hoursOf(s), special = specialOf(s), names = JSON.parse(r.products).map(p => p.name + (p.size ? ` (${p.size})` : ''));
+    let date = now.date, open = openOn(hours, special, 'shop', date), by = Math.ceil((mins(now.time) + 60) / 15) * 15;
+    if (open && by < mins(open[0]) + 60) by = mins(open[0]) + 60;
+    for (let n = 0; n < 14 && (!open || by > mins(open[1])); n++) { date = addDays(date, 1); open = openOn(hours, special, 'shop', date); by = open ? mins(open[0]) + 60 : 0; }
+    const lots = JSON.parse(r.products).map(p => p.lots).filter(Boolean).join('; ');
+    OWNER.saveJob(s, me, { title: `Food recall: check for ${names[0] || r.title}`.slice(0, 100), details: `${names.length > 1 ? `Also: ${names.slice(1).join(', ')}. ` : ''}${lots ? `Affected: ${lots}. ` : ''}Take any off sale, keep it apart and tell the owner.`.slice(0, 500), date, due: toTime(by), who: 'shop', repeat: 'once', alert: true }, ctx);
+    s.update('recalls', r.id, { status: 'job', job_id: s.all('jobs').at(-1).id });
+    return [`Added to the jobs, to do by ${clock(toTime(by))}${date === now.date ? '' : ` on ${date.split('-').reverse().slice(0, 2).join('/')}`}`, `Food recall, checking the shelves: ${r.title}`];
+  },
   saveShift(s, me, b) {
     need(AREAS[b.area], 'Choose the shop or the Post Office.');
     const sh = { ...span(b), area: b.area, user_id: b.user_id ? Number(b.user_id) : null, note: optional(b.note, 120) };
@@ -344,7 +432,7 @@ const OWNER = {
     s.update('users', old.id, u);
     if (!u.active || u.role !== 'owner') s.all('devices', { user_id: old.id }).forEach(d => s.remove('devices', d.id));
     if (!u.active) {
-      ctx.revoke(old.id);
+      ctx.revoke(old.id); s.all('calendars', { user_id: old.id }).forEach(c => s.remove('calendars', c.id));
       s.all('jobs', { user_id: old.id }).filter(j => !j.until && (j.repeat !== 'once' || j.date >= ctx.now.date)).forEach(j => s.update('jobs', j.id, { user_id: null }));
       s.all('shifts', { user_id: old.id }).filter(x => x.date > ctx.now.date).forEach(x => { dropSwaps(s, x.id); s.update('shifts', x.id, { user_id: null }); });
       s.all('swaps', { to_user: old.id, status: 'taken' }).forEach(w => s.update('swaps', w.id, w.from_user ? { status: 'open', to_user: null } : { status: 'cancelled' }));
@@ -467,7 +555,8 @@ const OWNER = {
   saveAlerts(s, me, b) {
     const grace = Number(b.grace), late_min = Number(b.late_min);
     need([0, 15, 30, 60].includes(grace) && [5, 15, 30].includes(late_min), 'Choose how long to wait.');
-    setting(s, 'alerts', JSON.stringify({ missed: !!b.missed, grace, late: !!b.late, late_min, left: !!b.left }));
+    const hot = Number(b.hot ?? 22); need(hot >= 15 && hot <= 35, 'Choose how hot it has to be.');
+    setting(s, 'alerts', JSON.stringify({ missed: !!b.missed, grace, late: !!b.late, late_min, left: !!b.left, weather: !!b.weather, hot, dates: !!b.dates, recalls: !!b.recalls }));
     return ['Alerts saved', 'Changed the alert settings'];
   },
   addDevice(s, me, b, { now }) {
@@ -516,14 +605,14 @@ const OWNER = {
 
 // The only changes an assistant plan can hold. Logins, pay rates and alerts are left out on purpose.
 export const PLAN_ACTIONS = ['saveShift', 'deleteShift', 'coverShift', 'copyWeek', 'publishWeek', 'addTimeOff', 'decideTimeOff', 'decideSwap', 'saveJob', 'handOverJob', 'deleteJob', 'saveNotice', 'payInvoice', 'saveSpecial', 'remember'];
-const ON_SHIFT = ['tickJob', 'startShift', 'endShift'];
+const ON_SHIFT = ['tickJob', 'startShift', 'endShift', 'logWaste', 'undoWaste', 'addDate', 'closeDate'];
 
 export function run(s, me, action, body, ctx) {
   const b = body && typeof body === 'object' ? body : {};
   for (const k of ['id', 'shift_id', 'user_id']) if (b[k] != null && b[k] !== '') { b[k] = Number(b[k]); need(Number.isInteger(b[k]), 'That request was not valid.'); }
-  // Once a shift is started, staff can only tick off jobs or finish it.
+  // Once a shift is started, staff can only tick off jobs, scan stock or finish it.
   if (me.role !== 'owner' && !ON_SHIFT.includes(action) && s.all('shifts', { user_id: me.id, date: ctx.now.date }).some(x => x.started && !x.ended)) no('Finish your shift first.');
-  if (Object.hasOwn(STAFF, action)) return { message: STAFF[action](s, me, b, ctx) };
+  if (Object.hasOwn(STAFF, action)) { const [message, extra] = [STAFF[action](s, me, b, ctx)].flat(); return { message, extra }; }
   need(Object.hasOwn(OWNER, action), 'That action does not exist.');
   need(me.role === 'owner', 'Only the owner can do that.');
   const [message, log, extra] = OWNER[action](s, me, b, ctx);

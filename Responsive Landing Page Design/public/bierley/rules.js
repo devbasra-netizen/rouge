@@ -73,3 +73,14 @@ export const leaveYear = (date, start = 1) => +date.slice(0, 4) - (+date.slice(5
 export const takenIn = t => t.sales + t.lottery + t.scratch + t.paypoint;
 export const cashTaken = t => takenIn(t) - t.card;
 export const tillDifference = t => t.counted - (t.float_cash + cashTaken(t) - t.prizes - t.paid_out);
+
+// Checks a shop barcode (EAN-8, EAN-13 or UPC-A) using its last digit, and returns it in one standard form.
+export function goodBarcode(v) {
+  let c = String(v ?? '').replace(/[\s-]/g, '');
+  if (!/^(\d{8}|\d{12}|\d{13}|0\d{13})$/.test(c)) return null;
+  if (c.length === 14) c = c.slice(1); if (c.length === 12) c = '0' + c;
+  const n = [...c].reverse().reduce((t, d, i) => t + d * (i % 2 ? 3 : 1), 0);
+  return n % 10 === 0 && +c ? c : null;
+}
+// Food can't be sold after its use-by date. After a best before date it can, as long as it is still fine.
+export const pastDate = (x, today) => x.date < today;

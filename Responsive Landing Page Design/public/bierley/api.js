@@ -1,13 +1,15 @@
 // The demo: the real rules running in the browser on sample data.
 // Changes are kept on this device only, so the staff page and the admin page share them.
-import { memoryStore, DEFAULT_HOURS } from './schema.js?v=0574d474ef';
-import { run, state } from './actions.js?v=0574d474ef';
-import { checkAlerts } from './alerts.js?v=0574d474ef';
-import { ask, assistantState, claude, quick, record } from './assistant.js?v=0574d474ef';
-import { guess } from './invoice-text.js?v=0574d474ef';
-import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=0574d474ef';
+import { memoryStore, DEFAULT_HOURS } from './schema.js?v=0e52e64829';
+import { run, state } from './actions.js?v=0e52e64829';
+import { checkAlerts } from './alerts.js?v=0e52e64829';
+import { ask, assistantState, claude, quick, record } from './assistant.js?v=0e52e64829';
+import { calendarFile } from './calendar.js?v=0e52e64829';
+import { FORECAST, RECALLS, findProduct, keepRecalls, keepWeather, readForecast, readRecalls } from './feeds.js?v=0e52e64829';
+import { guess } from './invoice-text.js?v=0e52e64829';
+import { addDays, dow, jobOn, mins, mondayOf, toTime } from './rules.js?v=0e52e64829';
 
-const KEY = 'bierley-demo-6', page = document.documentElement.dataset.as;
+const KEY = 'bierley-demo-7', page = document.documentElement.dataset.as;
 const now = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
 
 function sample() {
@@ -81,11 +83,28 @@ function sample() {
     .forEach(([sales, lottery, scratch, paypoint, card, prizes, diff], i) => s.insert('takings', { date: addDays(today, -i - 1), sales, lottery, scratch, paypoint, card, prizes, paid_out: 0, float_cash: 10000, counted: 10000 + sales + lottery + scratch + paypoint - card - prizes + diff, note: '' }));
   [['Sample Cash and Carry', 'S-10482', -2, 12, 64218, 7844, 0, 'Crisps ready salted 32x32g  2  11.49  22.98\nCola cans 24x330ml  6  9.99  59.94\nEnergy drink 12x500ml  4  12.79  51.16'], ['Sample Bakery', '7731', -1, 6, 8640, 0, 0, 'White bread 800g  40  0.98  39.20\nTeacakes 4pk  20  0.89  17.80'], ['Sample Cash and Carry', 'S-10391', -9, 5, 58805, 7120, 1, 'Crisps ready salted 32x32g  3  10.99  32.97\nMilk 2L  30  1.12  33.60'], ['Sample Dairy', 'D220', -5, -1, 11235, 0, 0, 'Milk 2L  60  1.09  65.40']]
     .forEach(([supplier, number, d, due, total, vat, paid, text]) => s.insert('invoices', { supplier, number, date: addDays(today, d), due_date: addDays(today, due), total, vat, paid, note: '', file: null, text }));
+  // Barcodes starting with 2 are for a shop's own use, so these can't clash with a real product.
+  const goods = Object.fromEntries([['Semi-skimmed milk 2 litres', 118], ['White bread 800g', 96], ['Cooked ham 120g', 142], ['Cheese and onion pasties 2 pack', 135], ['Free range eggs 6 pack', 155], ['Strawberry yoghurts 4 pack', null]].map(([name, cost_pence], i) => {
+    const c = `20000000000${i + 1}`.padEnd(12, '0').slice(0, 12), n = [...c].reverse().reduce((t, d, k) => t + d * (k % 2 ? 1 : 3), 0), barcode = c + (10 - n % 10) % 10;
+    s.insert('products', { barcode, name, cost_pence }); return [name, { barcode, name, cost_pence }];
+  }));
+  const dated = (name, qty, days, kind) => s.insert('dates', { barcode: goods[name].barcode, name, qty, date: addDays(today, days), kind, user_id: id.Sam, status: 'open' });
+  dated('Semi-skimmed milk 2 litres', 4, 0, 'use_by'); dated('White bread 800g', 6, 1, 'best_before'); dated('Cooked ham 120g', 3, 1, 'use_by'); dated('Strawberry yoghurts 4 pack', 5, 4, 'use_by');
+  [[13, 'White bread 800g', 3], [11, 'Cooked ham 120g', 2], [10, 'Semi-skimmed milk 2 litres', 2], [8, 'White bread 800g', 4], [6, 'Free range eggs 6 pack', 1, 'Damaged'], [5, 'Cheese and onion pasties 2 pack', 3], [3, 'White bread 800g', 2], [2, 'Cooked ham 120g', 1], [1, 'Semi-skimmed milk 2 litres', 3]]
+    .forEach(([ago, name, qty, reason = 'Out of date']) => s.insert('waste', { ...goods[name], qty, reason, date: addDays(today, -ago), time: '09:15', user_id: ago % 2 ? id.Sam : id.Priya }));
+  // Shown until the real forecast and recalls arrive, or if this device can't reach them.
+  keepWeather(s, skies(today), { sample: true });
+  keepRecalls(s, [{ ref: 'SAMPLE', title: 'Sample Bakery recalls Seeded Loaf because it contains sesame that isn’t on the label', kind: 'Allergy alert', created: addDays(today, -1), why: 'A made-up recall to show how it works.', products: [{ name: 'Seeded Loaf', size: '800g', lots: 'best before all dates this week' }], url: null }], { date: today });
   // Play the day so far, so the alert list has the right times on it.
   for (let m = 6 * 60; m <= mins(clock); m += 5) checkAlerts(s, { date: today, time: toTime(m) });
   return s;
 }
 
+// Made-up weather. The hot version always has its hottest days at the weekend.
+function skies(today, hot) {
+  return Array.from({ length: 7 }, (_, n) => { const date = addDays(today, n), wkend = dow(date) >= 5;
+    return hot ? { date, max: wkend ? 26 + (dow(date) === 6 ? 1 : 0) : 19 + n % 2, min: wkend ? 15 : 11, rain: 0, wind: 4, snow: false, look: wkend ? 'sun' : 'mixed' } : { date, max: 11 + n % 3, min: 5 + n % 2, rain: n % 3 === 1 ? 3 : 0, wind: 5, snow: false, look: ['cloud', 'rain', 'mixed'][n % 3] }; });
+}
 let s;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ day: now().date, data: s.dump() })); } catch { /* storage is off: the demo still works on this page */ } };
 function open() {
@@ -97,15 +116,34 @@ const me = () => s.get('users', { username: page === 'admin' ? 'owner' : 'yusuf'
 // The owner's own API key. It lives in this tab only, and goes nowhere except Anthropic.
 const KEYNAME = 'bierley-claude-key';
 let key = null; try { key = sessionStorage.getItem(KEYNAME); } catch { /* kept in memory instead */ }
+// The real forecast and food recalls, asked for at most once every two hours on each device.
+let hot = false, real = null, asked = false;
+const ASKED = 'bierley-demo-asked-7';
+async function outside() {
+  if (asked) return; asked = true;
+  let old = {}; try { old = JSON.parse(localStorage.getItem(ASKED)) || {}; } catch { /* ask again */ }
+  if (Date.now() - old.at < 72e5) { real = old.days || null; if (old.recalls) gather(old); return; }
+  const json = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12_000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const [days, recalls] = await Promise.all([json(FORECAST).then(readForecast).catch(() => null), json(RECALLS).then(readRecalls).catch(() => null)]);
+  if (!days && !recalls) return;
+  const got = { at: Date.now(), days, recalls }; try { localStorage.setItem(ASKED, JSON.stringify(got)); } catch { /* storage is off */ }
+  gather(got); document.dispatchEvent(new Event('visibilitychange'));
+}
+function gather({ days, recalls }) {
+  open(); real = days || null;
+  if (days && !hot) keepWeather(s, days);
+  if (recalls?.length) { s.all('recalls', { ref: 'SAMPLE' }).forEach(r => s.remove('recalls', r.id)); keepRecalls(s, recalls, now()); }
+  save();
+}
 const files = new Map();
 const here = p => new URL(p, import.meta.url).href;
 
 export const api = {
   demo: true,
-  reset() { s = sample(); save(); },
+  reset() { hot = false; s = sample(); save(); asked = false; outside(); },
   async state(week) {
     if (!page) throw Object.assign(new Error('Choose a page'), { status: 401 });
-    open(); checkAlerts(s, now()); save();
+    open(); outside(); checkAlerts(s, now()); save();
     return state(s, me(), now(), week, page === 'admin' ? assistantState(s, me(), now(), !!key) : null);
   },
   setKey(k) {
@@ -116,6 +154,13 @@ export const api = {
     if (!key) throw new Error('Add your API key first.');
     const t = now(), out = await ask(s, me(), text, t, claude({ key, browser: true }), onStep);
     open(); record(s, me(), t, out); save();
+  },
+  // Swaps the forecast for a made-up hot weekend, to show the reminder in any season.
+  hotWeek() { open(); hot = !hot; hot ? keepWeather(s, skies(now().date, true), { sample: 'hot' }) : real ? keepWeather(s, real) : keepWeather(s, skies(now().date), { sample: true }); save(); },
+  calendarFile: () => calendarFile(s, me(), now()),
+  async product(barcode) {
+    open(); const mine = s.get('products', { barcode }); if (mine) return { barcode, name: mine.name, known: true };
+    return { barcode, name: await findProduct(barcode).catch(() => null) || '', known: false };
   },
   fileUrl: name => files.get(name) || '#',
   // Reads the photo on this device. It is never uploaded.
@@ -135,7 +180,7 @@ export const api = {
     if (name === 'testAlert') { s.insert('alerts', { key: 'test:' + Date.now(), ...now(), title: 'Test alert', body: 'Alerts from the shop will look like this.' }); save(); return { message: 'Test alert sent' }; }
     open(); // pick up changes made on the other page
     if (name === 'quickPlan') { const r = quick(s, me(), now(), body); save(); return r; }
-    const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f) });
+    const r = run(s, me(), name, structuredClone(body), { now: now(), anyTime: true, hash: () => '', temp: () => 'sample-password', revoke() {}, hasFile: f => files.has(f), secret: () => ({ token: '', print: '' }) });
     save(); return r;
   },
 };

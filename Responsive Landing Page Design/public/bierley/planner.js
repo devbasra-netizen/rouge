@@ -1,9 +1,11 @@
 // Works out plans for the owner: holiday cover, sick cover and a daily briefing. No AI needed.
 // A plan is a list of changes tried out on a copy of the data, so clashes show up before anything is real.
-import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0574d474ef';
-import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=0574d474ef';
-import { jobsOnDay } from './alerts.js?v=0574d474ef';
-import { SCHEMA, memoryStore } from './schema.js?v=0574d474ef';
+import { AREAS, DAYS, addDays, cashTaken, clock, dow, gaps, jobOn, mins, mondayOf, openOn, overlaps, takenIn, tillDifference, toTime, total, weekDays, worked } from './rules.js?v=0e52e64829';
+import { PLAN_ACTIONS, Refused, hoursOf, run, specialOf } from './actions.js?v=0e52e64829';
+import { alertSettings, jobsOnDay } from './alerts.js?v=0e52e64829';
+import { weatherOf } from './feeds.js?v=0e52e64829';
+import { weatherTips } from './weather.js?v=0e52e64829';
+import { SCHEMA, memoryStore } from './schema.js?v=0e52e64829';
 
 const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o }).format(new Date(d + 'T12:00:00Z')).replace(',', '');
 export const nice = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -191,6 +193,10 @@ export function briefing(s, me, now) {
   const done = new Set(s.all('ticks', { date: d }).map(t => t.job_id)), missed = jobsOnDay(s, d).filter(j => j.due && now.time > j.due && !done.has(j.id));
   if (missed.length) out.push({ tab: 'board', text: `${plural(missed.length, 'job')} missed today: ${missed.map(j => j.title).join(', ')}` });
   for (const x of s.all('shifts', { date: d })) if (x.user_id && !x.absent && !x.started && s.get('users', { id: x.user_id })?.role !== 'owner' && mins(now.time) > mins(x.start) + 5 && now.time < x.end) out.push({ tab: 'board', text: `${name(x.user_id)} hasn’t started. They were due at ${clock(x.start)}` });
+  const recalls = s.all('recalls', { status: 'new' }), off = s.all('dates', { status: 'open' }).filter(x => x.date < d);
+  if (recalls.length) out.push({ page: 'stock', text: `${plural(recalls.length, 'food recall')} to check` });
+  if (off.length) out.push({ page: 'stock', text: `Past the date and still on the list: ${off.slice(0, 3).map(x => x.name).join(', ')}${off.length > 3 ? ` and ${off.length - 3} more` : ''}` });
+  for (const w of weatherTips(weatherOf(s), alertSettings(s), d)) out.push({ page: 'stock', text: `${w.title}. ${w.tip}` });
   const waiting = s.all('timeoff', { status: 'pending' }).length + s.all('swaps', { status: 'taken' }).length;
   if (waiting) out.push({ tab: 'requests', text: `${plural(waiting, 'request')} from staff to answer` });
   const holes = days(d, addDays(d, 7)).filter(x => gapsOn(s, x).some(g => x > d || g.end > now.time));

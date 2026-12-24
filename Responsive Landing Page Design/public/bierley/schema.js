@@ -17,6 +17,11 @@ export const SCHEMA = {
   devices: { user_id: 'INTEGER', endpoint: 'TEXT', p256dh: 'TEXT', auth: 'TEXT', label: 'TEXT', date: 'TEXT' },
   ai_chat: { user_id: 'INTEGER', date: 'TEXT', time: 'TEXT', role: 'TEXT', text: 'TEXT', plan_id: 'INTEGER' },
   ai_plans: { user_id: 'INTEGER', items: 'TEXT', status: 'TEXT', result: 'TEXT' },
+  products: { barcode: 'TEXT', name: 'TEXT', cost_pence: 'INTEGER' },
+  dates: { barcode: 'TEXT', name: 'TEXT', qty: 'INTEGER', date: 'TEXT', kind: 'TEXT', user_id: 'INTEGER', status: 'TEXT' },
+  waste: { date: 'TEXT', time: 'TEXT', barcode: 'TEXT', name: 'TEXT', qty: 'INTEGER', reason: 'TEXT', cost_pence: 'INTEGER', user_id: 'INTEGER' },
+  recalls: { ref: 'TEXT', title: 'TEXT', kind: 'TEXT', created: 'TEXT', why: 'TEXT', products: 'TEXT', url: 'TEXT', match: 'TEXT', status: 'TEXT', job_id: 'INTEGER' },
+  calendars: { user_id: 'INTEGER', token: 'TEXT', date: 'TEXT' },
   audit: { at: 'TEXT', user_id: 'INTEGER', what: 'TEXT' },
 };
 // Shop hours as given by the shop. Post Office hours are from its public branch listing.
